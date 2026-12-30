@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 VERSION = 1
+HOME_CWD_HEADER = "X-Device-Home-Cwd"
 MAX_MESSAGE_BYTES = 8 * 1_048_576
 MAX_OPERATION_BYTES = 524288
 MAX_IMAGE_BYTES = 5 * 1_048_576
@@ -44,7 +45,7 @@ class Model(BaseModel):
 
 class CommandArgs(Model):
     argv: list[str] = Field(min_length=1, max_length=256)
-    cwd: str = Field(min_length=1, max_length=4096)
+    cwd: str | None = Field(default=None, min_length=1, max_length=4096)
     stdin: str | None = Field(default=None, max_length=262144)
 
     @field_validator("argv")
@@ -60,7 +61,7 @@ class ExecutionArgs(Model):
     argv: list[str] | None = None
     command: str | None = Field(default=None, max_length=262144)
     script: str | None = Field(default=None, max_length=262144)
-    cwd: str = Field(min_length=1, max_length=4096)
+    cwd: str | None = Field(default=None, min_length=1, max_length=4096)
     stdin: str | None = Field(default=None, max_length=262144)
     timeout: float = Field(default=60.0, gt=0, le=300)
     timeout_behavior: Literal["background", "kill"] = "background"

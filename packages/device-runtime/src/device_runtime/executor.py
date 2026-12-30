@@ -120,7 +120,20 @@ class LocalExecutor:
             ).model_dump(),
         }
 
+    @staticmethod
+    def _device_home():
+        home = Path.home()
+        if not home.is_absolute() or not home.is_dir():
+            raise ValueError("invalid device home")
+        return str(home)
+
     async def _run_command(self, args):
+        cwd = args["cwd"]
+        if cwd is None:
+            try:
+                cwd = await self._offload(self._device_home)
+            except (OSError, RuntimeError, ValueError):
+                return {"success": False, "code": "HOME_CWD_UNAVAILABLE", "exit_code": None}
         stdin_path, artifacts = None, None
         handed_off = False
         script_path = None
@@ -156,7 +169,7 @@ class LocalExecutor:
                 script_path=script_path,
                 stdin_path=stdin_path,
                 env_overrides={},
-                target=self._target(cwd=args["cwd"]),
+                target=self._target(cwd=cwd),
                 artifacts=artifacts,
             )
             data = await self.runtime.run_execution(

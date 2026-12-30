@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, WebSocket, W
 from pydantic import TypeAdapter, ValidationError
 
 from .journal import Conflict, Journal
-from .protocol import MAX_MESSAGE_BYTES, Hello, Identifier, Operation, Report
+from .protocol import HOME_CWD_HEADER, MAX_MESSAGE_BYTES, Hello, Identifier, Operation, Report
 from .service import DeviceService, Peer, ServiceError
 from .system_info import SYSTEM_INFO_HEADER, parse_system_info_header
 from .version import VERSION_HEADER, parse_version_header, runtime_version
@@ -92,6 +92,7 @@ def create_app(state_dir: Path, *, admin_token: str, device_tokens: dict[str, st
             peer = Peer(
                 websocket, hello, parse_version_header(websocket.headers.get(VERSION_HEADER)),
                 parse_system_info_header(websocket.headers.get(SYSTEM_INFO_HEADER)),
+                home_cwd=websocket.headers.get(HOME_CWD_HEADER) == "1",
             )
             await service.attach(device_id, peer)
             await peer.send({"v": 1, "type": "welcome", "device_id": device_id})

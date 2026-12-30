@@ -68,7 +68,7 @@ def add_operations_parser(modes):
         item.add_argument("--device-id", required=True)
         item.add_argument("--operation-id", required=command != "get")
         if command in {"bash", "run", "script"}:
-            item.add_argument("--cwd", required=True)
+            item.add_argument("--cwd", help="Absolute device path (default: device account home)")
             item.add_argument("--timeout", type=float, default=60)
             item.add_argument(
                 "--timeout-behavior", choices=["background", "kill"], default="background"

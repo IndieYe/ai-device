@@ -224,7 +224,7 @@ device-runtime ops get-operation --device-id laptop-one --operation-id image-001
 
 - `run` 使用 `--` 分隔原样 argv，无隐式 shell；`bash` 接收 `--command`，`script` 接收 `--script` 或 `--script-file`。标准输入支持 `--stdin`/`--stdin-file`。执行参数统一为 `--timeout`、`--timeout-behavior`、`--bytes` 和 `--output-limit-bytes`；`get --execution-id ID` 返回状态与输出尾部。
 - 写入支持互斥的 `--content`/`--content-file`；插入支持 `--text`/`--text-file`，以及 `--line`/`--before`/`--after`/`--at-end` 四选一；编辑支持 `--edits-json`/`--edits-file`（JSON 数组，元素为 `oldText/newText`）。本地输入文件均为 UTF-8，文件选项支持 `-`，受请求大小预算限制。编辑/插入支持 `--dry-run` 和 `--include-diff`。
-- `--path`/`--cwd` 始终是设备绝对 POSIX 路径；只有显式 `*-file` 输入和 `--save-image` 是本地路径。设备返回的 `output_path` 不在 CLI 本机打开。
+- `--path` 和显式 `--cwd` 必须是设备绝对 POSIX 路径。省略 `--cwd` 时使用目标设备执行账号的家目录；只有显式 `*-file` 输入和 `--save-image` 是本地路径。设备返回的 `output_path` 不在 CLI 本机打开。
 - 图片默认 JSON 保留 Base64；显式 `--save-image LOCAL_PATH` 在完整图片回执到达时保存原始字节，JSON 改为图片元数据与 `saved_to`。目标存在即拒绝，不创建父目录，不自动覆盖；未完成时不创建文件，继续查询原操作 ID。保存失败不触发远程重放。
 - 执行 ID 等于原操作 ID；后台查询使用 `get`，不接收 PID。状态和退出码以 `result.data` 为准。需要完整原始输出时在目标设备显式读取 `output_path`，不能把输出尾部当作无损游标。
 
@@ -248,7 +248,7 @@ device-runtime ops get-operation --device-id laptop-one --operation-id image-001
 
 公开 11 个工具：`list_devices`、`get_operation`、`bash`、`run`、`script`、`get`、`read_file`、`write_file`、`edit_file`、`insert_file`、`read_image`。宿主注册为 device 时使用 `device__run` 等完整名称；不公开 run_argv/start_task/get_task/read_task_output 别名。
 
-执行工具要求 device_id、稳定 operation_id、设备 cwd；run 使用 argv，bash 使用 command，script 使用 script（先 bash -n，可单独传 stdin）。共同支持 timeout（前台等待，默认60秒，0<timeout≤300）、timeout_behavior（默认 background，可选 kill）、bytes（0–131072，默认8192）、purpose。
+执行工具要求 device_id、稳定 operation_id。MCP 和 CLI 均可省略 cwd，由设备端解析为执行账号的家目录，不使用中心目录；不可用时失败。省略需要新版中心与客户端（连接时声明 `X-Device-Home-Cwd: 1`），旧设备仍须显式传 cwd。run 使用 argv，bash 使用 command，script 使用 script（先 bash -n，可单独传 stdin）。共同支持 timeout（前台等待，默认60秒，0<timeout≤300）、timeout_behavior（默认 background，可选 kill）、bytes（0–131072，默认8192）、purpose。
 
 默认等待到期后原命令继续运行，result.data.code=BACKGROUND，execution_id 等于原 operation_id。使用 get(device_id, execution_id, timeout=0, bytes=200) 查询当前状态与输出尾部；timeout 可为0–300秒，只等待不取消。短 HTTP 请求组成等待，不将网络超时当作执行超时。提交不确定先 get_operation 原ID，禁止换ID重放。get 内部生成查询ID；遇到不确定保留返回的查询ID进行对账。
 

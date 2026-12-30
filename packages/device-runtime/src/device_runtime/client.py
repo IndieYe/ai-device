@@ -14,6 +14,7 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 from .journal import Conflict, Journal
 from .limits import DEFAULT_CONCURRENCY, positive_limit
 from .protocol import (
+    HOME_CWD_HEADER,
     MAX_MESSAGE_BYTES,
     MAX_READ_CHARS,
     Ack,
@@ -331,6 +332,7 @@ class DeviceClient:
                         additional_headers={
                             "Authorization": "Bearer " + self.token,
                             VERSION_HEADER: version_header(),
+                            HOME_CWD_HEADER: "1",
                             SYSTEM_INFO_HEADER: system_header,
                         },
                         max_size=MAX_MESSAGE_BYTES,

@@ -30,6 +30,11 @@ DevicePath = Annotated[
 ]
 
 
+DeviceCwd = Annotated[
+    DevicePath | None, Field(description="Absolute device path; defaults to device account home")
+]
+
+
 def operation_result(receipt: dict) -> CallToolResult:
     """Keep image bytes out of text/structured summaries; never open device paths here."""
     result = receipt.get("result") or {}
@@ -103,7 +108,7 @@ def create_mcp(url: str, token: str):
         device_id: Identifier,
         operation_id: Identifier,
         argv: Annotated[list[str], Field(min_length=1, max_length=256)],
-        cwd: DevicePath,
+        cwd: DeviceCwd = None,
         timeout: Annotated[float, Field(strict=True, gt=0, le=300)] = 60,
         bytes: Annotated[int, Field(strict=True, ge=0, le=131072)] = 8192,
         timeout_behavior: Literal["background", "kill"] = "background",
@@ -135,7 +140,7 @@ def create_mcp(url: str, token: str):
         device_id: Identifier,
         operation_id: Identifier,
         command: str,
-        cwd: DevicePath,
+        cwd: DeviceCwd = None,
         timeout: Annotated[float, Field(strict=True, gt=0, le=300)] = 60,
         bytes: Annotated[int, Field(strict=True, ge=0, le=131072)] = 8192,
         timeout_behavior: Literal["background", "kill"] = "background",
@@ -161,7 +166,7 @@ def create_mcp(url: str, token: str):
         device_id: Identifier,
         operation_id: Identifier,
         script: str,
-        cwd: DevicePath,
+        cwd: DeviceCwd = None,
         timeout: Annotated[float, Field(strict=True, gt=0, le=300)] = 60,
         bytes: Annotated[int, Field(strict=True, ge=0, le=131072)] = 8192,
         timeout_behavior: Literal["background", "kill"] = "background",

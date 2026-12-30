@@ -14,6 +14,9 @@ from device_runtime.http_client import DeviceAPI
 from device_runtime.protocol import Operation
 
 CASES = [
+    ("run", ["--", "pwd"], "bash.execute", {"mode": "run", "argv": ["pwd"]}),
+    ("bash", ["--command", "pwd"], "bash.execute", {"mode": "bash", "command": "pwd"}),
+    ("script", ["--script", "pwd"], "bash.execute", {"mode": "script", "script": "pwd"}),
     (
         "run",
         ["--cwd", "/tmp", "--", "echo", "hello"],
@@ -329,6 +332,11 @@ async def test_real_cli_files_commands_tasks_and_image(live_server, tmp_path):
         pytest.fail("isolated operation did not complete")
 
     async with running_client(live_server, tmp_path / "real-device", executor):
+        status, result = await submit("run", "--", "/bin/pwd")
+        assert status == 0
+        assert result["data"]["result"]["data"]["output"].strip() == os.path.realpath(
+            os.path.expanduser("~")
+        )
         target = tmp_path / "remote.txt"
         status, _ = await submit("write-file", "--path", str(target), "--content", "hello")
         assert status == 0 and target.read_text() == "hello"

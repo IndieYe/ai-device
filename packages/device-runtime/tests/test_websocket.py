@@ -130,6 +130,24 @@ async def test_client_stop_restart_is_unknown_and_never_reexecutes(live_server, 
         assert second.calls == 0
 
 
+async def test_legacy_client_requires_explicit_cwd(live_server):
+    url, _, http = live_server
+    async with connect(
+        url + "/v1/devices/laptop-one/connect",
+        additional_headers={"Authorization": "Bearer " + TOKEN},
+        proxy=None,
+    ) as ws:
+        await ws.send('{"v":1,"type":"hello","capabilities":["bash.execute"],"platform":"linux"}')
+        await ws.recv()
+        body = payload(action="bash.execute", arguments={"argv": ["pwd"]})
+        response = await http.post("/v1/operations", json=body)
+        assert response.status_code == 409
+        assert response.json()["detail"] == "device_requires_explicit_cwd"
+        body["arguments"]["cwd"] = "/tmp"
+        assert (await http.post("/v1/operations", json=body)).status_code == 200
+        assert '"/tmp"' in await asyncio.wait_for(ws.recv(), 2)
+
+
 async def test_auth_missing_target_and_duplicate_connection(live_server, tmp_path):
     url, service, http = live_server
     assert (

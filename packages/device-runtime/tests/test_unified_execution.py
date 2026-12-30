@@ -202,3 +202,39 @@ def test_new_cli_execution_payloads():
     assert operation.arguments["argv"] == ["/bin/echo", "a b"]
     assert operation.arguments["timeout_behavior"] == "background"
     assert operation.arguments["bytes"] == 0
+
+
+@pytest.mark.parametrize("mode", ["run", "bash", "script"])
+async def test_device_home_default_and_override(tmp_path, monkeypatch, mode):
+    home = tmp_path / "device home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    executor = LocalExecutor(tmp_path / "state", "test")
+    source = {
+        "run": {"argv": ["/bin/pwd"]},
+        "bash": {"command": "pwd"},
+        "script": {"script": "pwd"},
+    }
+
+    async def execute(name, **options):
+        return await executor(
+            Operation(
+                device_id="test",
+                operation_id=name,
+                action="bash.execute",
+                arguments={"mode": mode, **source[mode], **options},
+            )
+        )
+
+    try:
+        state, result = await execute("implicit")
+        assert state == "succeeded"
+        assert result["data"]["output"].strip() == str(home.resolve())
+        monkeypatch.setenv("HOME", str(tmp_path / "missing"))
+        state, result = await execute("unavailable")
+        assert state == "failed" and result["data"]["code"] == "HOME_CWD_UNAVAILABLE"
+        state, result = await execute("explicit", cwd=str(tmp_path))
+        assert state == "succeeded"
+        assert result["data"]["output"].strip() == str(tmp_path.resolve())
+    finally:
+        await executor.aclose()

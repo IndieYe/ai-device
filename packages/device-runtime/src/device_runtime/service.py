@@ -11,9 +11,12 @@ class ServiceError(ValueError):
 
 
 class Peer:
-    def __init__(self, websocket, hello: Hello, runtime_version=None, system_info=None):
+    def __init__(
+        self, websocket, hello: Hello, runtime_version=None, system_info=None, *, home_cwd=False
+    ):
         self.websocket = websocket
         self.hello = hello
+        self.home_cwd = home_cwd
         self.runtime_version = runtime_version
         self.system_info = system_info
         self._send_lock = asyncio.Lock()
@@ -118,6 +121,13 @@ class DeviceService:
                 raise ServiceError("device_offline")
             if operation.action not in peer.hello.capabilities:
                 raise ServiceError("capability_unavailable")
+            # Older clients would drop the connection on a null cwd.
+            if (
+                operation.action == "bash.execute"
+                and operation.arguments["cwd"] is None
+                and not peer.home_cwd
+            ):
+                raise ServiceError("device_requires_explicit_cwd")
             record, _ = await self.journal.accept(operation, "dispatching")
             try:
                 await peer.send({"v": 1, "type": "execute", "operation": operation.model_dump()})

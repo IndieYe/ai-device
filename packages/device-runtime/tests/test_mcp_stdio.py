@@ -92,6 +92,16 @@ async def test_stdio_run_integer_contract(tmp_path):
         ):
             identity = await session.initialize()
             assert identity.serverInfo.version == __version__
+            for tool, source in (
+                ("run", {"argv": ["pwd"]}),
+                ("bash", {"command": "pwd"}),
+                ("script", {"script": "pwd"}),
+            ):
+                result = await session.call_tool(
+                    tool, {"device_id": "test-device", "operation_id": f"home-{tool}", **source}
+                )
+                assert not result.isError, result.content
+                assert calls[-1]["arguments"]["cwd"] is None
             base = {
                 "device_id": "test-device",
                 "argv": ["/bin/echo", "never-run"],
