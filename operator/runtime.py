@@ -58,7 +58,7 @@ with contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(io.Str
     modes.choices["ops"].set_defaults(token_env=None)
     try:
         parsed=parser.parse_args(["ops",*json.load(sys.stdin)])
-        result={"kind":"operation","override":parsed.server_url is not None or parsed.token_env is not None}
+        result={"kind":"operation","local":getattr(parsed,"device_id",None)=="local","override":parsed.server_url is not None or parsed.token_env is not None}
     except SystemExit as error:
         result={"kind":"help" if error.code == 0 else "invalid"}
 print(json.dumps(result))
@@ -80,7 +80,7 @@ def classify_ops(python, args, env):
         raise ValueError("invalid arguments")
     if value.get("override"):
         raise ValueError("profile_connection_is_pinned")
-    return value["kind"] == "help"
+    return value["kind"] == "help" or value.get("local", False)
 
 
 def run(root, role, args):
@@ -98,8 +98,14 @@ def run(root, role, args):
         "DEVICE_RUNTIME_API_URL",
     ):
         env.pop(key, None)
-    help_only = role == "ops" and (not args or classify_ops(python, args, env))
-    if not help_only:
+    skip_profile = role == "ops" and (not args or classify_ops(python, args, env))
+    # With no profile at all, MCP can serve explicit local requests only.
+    # A partial or malformed private profile still fails closed.
+    if role == "mcp" and not any(
+        os.path.lexists(root / name) for name in ("config.json", "credentials.json")
+    ):
+        skip_profile = True
+    if not skip_profile:
         config = read_json(root / "config.json", private=True)
         token = read_json(root / "credentials.json", private=True)["admin_token"]
         server_url = config.get("server_url")

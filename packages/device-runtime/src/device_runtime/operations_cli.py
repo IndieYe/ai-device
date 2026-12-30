@@ -1,4 +1,4 @@
-"""Center operation CLI; never imports device executors or retries submissions."""
+"""Explicit local or remote operations; never retry submissions."""
 
 import argparse
 import asyncio
@@ -10,7 +10,8 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from .protocol import MAX_IMAGE_BYTES, MAX_OPERATION_BYTES, ImagePayload, Operation
+from .direct import execute_local, local_get, make_operation
+from .protocol import MAX_IMAGE_BYTES, MAX_OPERATION_BYTES, ImagePayload
 
 
 class InputError(ValueError):
@@ -42,7 +43,9 @@ ACTIONS = {
 
 
 def add_operations_parser(modes):
-    parser = modes.add_parser("ops", help="Operate explicit devices through the center API")
+    parser = modes.add_parser(
+        "ops", help="Operate local directly or remote devices through the center"
+    )
     parser.add_argument("--server-url", help="Default: DEVICE_RUNTIME_API_URL")
     parser.add_argument("--token-env", default="DEVICE_RUNTIME_ADMIN_TOKEN")
     commands = parser.add_subparsers(
@@ -60,15 +63,20 @@ def add_operations_parser(modes):
         item = commands.add_parser(
             command,
             description=(
-                "Requires a stable operation ID. No automatic retries or local fallback. "
+                "Remote operations require a stable operation ID. Omit for local. No automatic retries or local fallback. "
                 "A submission receipt is not completion. Query the same ID after uncertainty. "
                 "Unified get uses execution-id; low-level task snapshots require fresh query IDs."
             ),
         )
-        item.add_argument("--device-id", required=True)
-        item.add_argument("--operation-id", required=command != "get")
+        item.add_argument(
+            "--device-id", required=True, help="local for this host, or explicit remote ID"
+        )
+        item.add_argument("--operation-id", help="Remote only; required except for get")
         if command in {"bash", "run", "script"}:
-            item.add_argument("--cwd", help="Absolute device path (default: device account home)")
+            item.add_argument(
+                "--cwd",
+                help="Remote: absolute or omit for home; local: defaults to current directory",
+            )
             item.add_argument("--timeout", type=float, default=60)
             item.add_argument(
                 "--timeout-behavior", choices=["background", "kill"], default="background"
@@ -91,7 +99,9 @@ def add_operations_parser(modes):
             item.add_argument("--timeout", type=float, default=0)
             item.add_argument("--bytes", type=int, default=200)
         else:
-            item.add_argument("--path", required=True, help="Absolute device path, not local path")
+            item.add_argument(
+                "--path", required=True, help="Remote: absolute path; local: relative or absolute"
+            )
             if command == "read-file":
                 item.add_argument("--type", choices=("chars", "lines"), default="chars")
                 item.add_argument("--offset", type=int, default=0)
@@ -163,7 +173,7 @@ def operation_from_args(args):
 
     model = ARGUMENTS[ACTIONS[command]]
     arguments = {key: values[key] for key in model.model_fields if key in values}
-    return Operation(
+    return make_operation(
         device_id=args.device_id,
         operation_id=args.operation_id,
         action=ACTIONS[command],
@@ -205,8 +215,6 @@ def save_image(receipt, destination):
 
 
 async def execute(args):
-    from .http_client import DeviceAPI
-
     # Validate payload before network access (including reading explicit local inputs).
     operation = (
         operation_from_args(args)
@@ -215,6 +223,19 @@ async def execute(args):
     )
     if getattr(args, "save_image", None) is not None and args.save_image.exists():
         raise InputError("local_destination_exists")
+    if getattr(args, "device_id", None) == "local":
+        if args.operation_command == "get":
+            if args.operation_id is not None:
+                raise InputError("local_operation_id_unsupported")
+            return await local_get(args.execution_id, args.timeout, args.bytes)
+        if operation is None:
+            raise InputError("local_get_operation_unsupported")
+        receipt = await execute_local(operation, token_env=args.token_env)
+        if getattr(args, "save_image", None) is not None:
+            return save_image(receipt, args.save_image)
+        return receipt
+    from .http_client import DeviceAPI
+
     async with DeviceAPI(
         args.server_url or os.environ.get("DEVICE_RUNTIME_API_URL", ""),
         os.environ.get(args.token_env, ""),
@@ -240,6 +261,8 @@ async def execute(args):
 
 
 def recovery_context(args):
+    if getattr(args, "device_id", None) == "local":
+        return {"device_id": "local", "recovery": "Check actual effects before retrying."}
     return {
         "device_id": getattr(args, "device_id", None),
         "operation_id": getattr(args, "operation_id", None),

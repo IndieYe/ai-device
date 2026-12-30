@@ -1,9 +1,13 @@
 ---
 name: device-operations
-description: Device 设备操作指引，MCP 与操作 CLI 均可用。用户提到 Device、device-ops、查询在线设备、在已配对设备执行命令、读写文件或图片、启动和查询远程后台任务、处理操作回执或 unknown 状态时使用。统一设备选择、稳定操作 ID、异步结果、路径归属和授权边界；不用于普通中心本机 Bash/FS 操作，也不把加载技能视为远程执行授权。
+description: Device 设备操作指引，MCP 与操作 CLI 均可用。用户提到 Device、device-ops、查询在线设备、在已配对设备执行命令、读写文件或图片、启动和查询远程后台任务、处理操作回执或 unknown 状态时使用。统一设备选择、稳定操作 ID、异步结果、路径归属和授权边界；支持显式 local 本机直连，不把加载技能视为远程执行授权。
 ---
 
 # Device 操作
+
+## 本机与远端
+
+仅当目标是当前 MCP/CLI 所在机器，且操作端已安装支持直连的配套核心时，显式填 `device_id=local`，省略 `operation_id`，不走中心。后台用返回的 `execution_id` 调 `get`；不支持本机 `get_operation`。本机默认使用当前工作目录，支持相对路径。不要把远端失败改成本机重试。普通命令优先用 MCP `run` 传结构化 `argv`，需要 Shell 语法才用 `bash`。下文设备发现、远端路径及回执恢复要求适用于远端。
 
 ## 两种入口都可用
 
@@ -14,7 +18,7 @@ Device 是独立设备操作服务；当前接入不要求它是 AI Assistant �
 - 无快捷入口时，核实准确 Device 包已安装 `[ops]`（或包含 httpx 的 `[mcp]`），使用 `device-runtime ops`。不要假定其他机器也有本机快捷入口；环境未就绪时说明缺口，不自行安装或升级真实服务。
 - 不用自建 curl/Python 请求替代已经可用的上述入口；确需诊断 HTTP 协议时再查正式文档。
 
-本机 `device-ops` 已安全加载公网中心私有配置和管理员凭证，连接目标固定；不能覆盖 `--server-url`/`--token-env`。通用 `device-runtime ops` 的连接选项位于子命令之前：`--server-url URL`、`--token-env ENV_NAME`；默认环境变量为 `DEVICE_RUNTIME_API_URL`、`DEVICE_RUNTIME_ADMIN_TOKEN`。只指定凭证环境变量名称，不把 Token 值放进命令、URL、输出或技能。远程 HTTPS，loopback 可用 HTTP；不跟随重定向。快捷入口的 `profile_connection_is_pinned` 表示试图覆盖固定连接，`private_profile_unavailable` 表示私有配置或权限不可用；两者都不是设备离线，不应因此换入口绕过或读取 Token 排障。
+远端操作时，本机 `device-ops` 加载公网中心私有配置和管理员凭证，连接目标固定；不能覆盖 `--server-url`/`--token-env`。通用 `device-runtime ops` 的连接选项位于子命令之前：`--server-url URL`、`--token-env ENV_NAME`；默认环境变量为 `DEVICE_RUNTIME_API_URL`、`DEVICE_RUNTIME_ADMIN_TOKEN`。只指定凭证环境变量名称，不把 Token 值放进命令、URL、输出或技能。远程 HTTPS，loopback 可用 HTTP；不跟随重定向。快捷入口的 `profile_connection_is_pinned` 表示试图覆盖固定连接，`private_profile_unavailable` 表示私有配置或权限不可用；两者都不是设备离线，不应因此换入口绕过或读取 Token 排障。
 
 ## 版本识别
 
@@ -86,9 +90,9 @@ stdout（help 除外）为一个 JSON 对象 `{"ok":bool,"code":string,"data":..
 
 ## 统一执行与后台查询
 
-bash/run/script 要求稳定 operation_id；timeout 是前台等待秒数（默认60，0<timeout≤300），timeout_behavior 默认 background，达到等待时间原命令继续运行，返回 result.data.code=BACKGROUND。kill 表示等待到期终止本次命令，不增加服务操作授权。bytes 是内联输出预算，允许0。
+远端 bash/run/script 要求稳定 operation_id；timeout 是前台等待秒数（默认60，0<timeout≤300），timeout_behavior 默认 background，达到等待时间原命令继续运行，返回 result.data.code=BACKGROUND。kill 表示等待到期终止本次命令，不增加服务操作授权。bytes 是内联输出预算，允许0。
 
-后台 execution_id 就是原 operation_id，不使用裸PID。get(device_id, execution_id, timeout=0, bytes=200) 返回当前状态和输出尾部；timeout 为0–300秒，仅等待不取消，不需要调用方管理新查询ID。result.data.state/exit_code 才是命令状态，外层 succeeded 只表示查询完成。网络故障或unknown先对账原ID，不盲目重发。get 的不确定回执保留内部查询ID。 首次快照立即提交并使用正常 HTTP 传输超时，因此实际调用可超过很短的 timeout；已有回执后的刷新等待到期返回最近已知回执，可能仍为运行中或 sent/result=null，后者按返回的内部查询ID用 get_operation 回收。查询ID在本地生成，不单独证明中心已受理；404不能证明原命令未执行。
+远端后台 execution_id 就是原 operation_id，不使用裸PID。get(device_id, execution_id, timeout=0, bytes=200) 返回当前状态和输出尾部；timeout 为0–300秒，仅等待不取消，不需要调用方管理新查询ID。result.data.state/exit_code 才是命令状态，外层 succeeded 只表示查询完成。网络故障或unknown先对账原ID，不盲目重发。get 的不确定回执保留内部查询ID。 首次快照立即提交并使用正常 HTTP 传输超时，因此实际调用可超过很短的 timeout；已有回执后的刷新等待到期返回最近已知回执，可能仍为运行中或 sent/result=null，后者按返回的内部查询ID用 get_operation 回收。查询ID在本地生成，不单独证明中心已受理；404不能证明原命令未执行。
 
 `get_operation` / `get-operation` 对账的是指定操作的回执，不刷新后台执行状态：原执行 ID 可能仍返回最初的 `BACKGROUND/running` 快照，即使命令已完成。实时状态与最终退出码用 `get(execution_id)`；`get(timeout=0)` 即使命令已完成也可能返回 `sent/result=null`，按内部查询 ID 回收，或用正等待时间查询。
 

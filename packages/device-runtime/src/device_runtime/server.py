@@ -32,6 +32,8 @@ def create_app(state_dir: Path, *, admin_token: str, device_tokens: dict[str, st
         if not token.isascii() or not token.isprintable():
             raise ValueError("tokens must be printable ASCII")
     for device_id in device_tokens:
+        if device_id == "local":
+            raise ValueError("local is reserved for direct operations")
         TypeAdapter(Identifier).validate_python(device_id)
     journal = Journal(Path(state_dir) / "operations.sqlite3")
     service = DeviceService(journal, device_tokens)

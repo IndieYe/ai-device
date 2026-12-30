@@ -170,12 +170,11 @@ def test_remote_argv_not_parsed_as_connection_flags(profile, monkeypatch):
 
 
 @pytest.mark.parametrize("change", ["url", "token", "mode", "json"])
-def test_private_profile_error_redacted(profile, change, capsys):
+def test_private_profile_error_redacted(profile, change, capsys, monkeypatch):
+    monkeypatch.setattr(os, "execve", lambda *_: pytest.fail("unexpected exec"))
     path = profile / "credentials.json"
     if change == "url":
-        private(
-            profile / "config.json", {"server_url": "https://not-the-center.invalid"}
-        )
+        private(profile / "config.json", {"server_url": ""})
     elif change == "token":
         private(path, {"admin_token": "short"})
     elif change == "mode":
@@ -424,3 +423,23 @@ def test_real_unrecorded_source_is_rejected(tmp_path):
         )
         (site / "device_runtime/unrecorded.py").unlink()
     assert len(manifest_tool.build(release)["roles"]["mcp"]["runtime_files"]) == 1
+
+
+def test_explicit_local_ops_skips_profile(profile, monkeypatch):
+    (profile / "credentials.json").unlink()
+    calls = []
+    monkeypatch.setattr(os, "execve", lambda *args: calls.append(args))
+    runtime.run(profile, "ops", ["run", "--device-id", "local", "--", "pwd"])
+    assert "DEVICE_RUNTIME_ADMIN_TOKEN" not in calls[0][2]
+
+
+def test_local_only_mcp_without_profile(profile, monkeypatch):
+    calls = []
+    monkeypatch.setattr(os, "execve", lambda *args: calls.append(args))
+    (profile / "credentials.json").unlink()
+    with pytest.raises(FileNotFoundError):
+        runtime.run(profile, "mcp", [])
+    (profile / "config.json").unlink()
+    runtime.run(profile, "mcp", [])
+    assert "DEVICE_RUNTIME_ADMIN_TOKEN" not in calls[0][2]
+    assert "DEVICE_RUNTIME_API_URL" not in calls[0][2]
