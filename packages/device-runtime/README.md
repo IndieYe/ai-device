@@ -8,6 +8,8 @@
 
 `device_id` 必填。精确值 `local` 走本机，省略 `operation_id`，不提供去重和 `get_operation`；远端提交仍要求稳定的操作编号，连接失败不回落到本机。支持 run/bash/script/get 和读写、编辑、插入、读图；本机相对路径及默认 cwd 以调用进程工作目录为准。超时转后台使用返回的 `result.data.execution_id` 查询，如 `device-runtime ops get --device-id local --execution-id ID`。同账号的本机后台任务由独立进程管理，结果和输出保存在 `~/.device-runtime/local`，不自动清理。本机结果标记 `location.namespace=local`。结果不明时核对实际副作用，不盲目重试。
 
+MCP 拒绝未声明的工具参数；`write_file` 不支持预演，`edit_file` 和 `insert_file` 使用 `dry_run`。受信任的本机 stdio 宿主可通过请求元数据 `shell_env` 传递短时签名的 CLI 上下文，仅 `local` 命令按白名单使用；身份不作为工具参数、操作记录或远端请求字段，仍由宿主验签。未提供签名的普通本机命令不继承会话身份。
+
 ## 运行版本查询（0.2.1 起）
 
 Device 中心、客户端、操作 CLI 与 MCP 使用同一个组件版本来源

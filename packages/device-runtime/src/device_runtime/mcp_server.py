@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager, nullcontext
 from typing import Annotated, Literal
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import CallToolResult, ImageContent, TextContent
 from pydantic import Field
 
@@ -66,6 +67,22 @@ def operation_result(receipt: dict) -> CallToolResult:
     return CallToolResult(content=content, structuredContent=receipt)
 
 
+class DeviceMCP(FastMCP):
+    # FastMCP 1.x ignores extra arguments when constructing its argument model.
+    # Check raw keys before conversion: a misspelled dry_run must never write.
+    async def list_tools(self):
+        tools = await super().list_tools()
+        for tool in tools:
+            tool.inputSchema["additionalProperties"] = False
+        return tools
+
+    async def call_tool(self, name, arguments):
+        tool = self._tool_manager.get_tool(name)
+        if tool is not None and arguments.keys() - tool.parameters["properties"].keys():
+            raise ToolError("Unknown tool argument; check the input schema")
+        return await super().call_tool(name, arguments)
+
+
 def create_mcp(url: str, token: str):
     api = DeviceAPI(url, token) if url or token else None
 
@@ -79,7 +96,7 @@ def create_mcp(url: str, token: str):
         async with api if api else nullcontext():
             yield {}
 
-    mcp = FastMCP("device_mcp", lifespan=lifespan)
+    mcp = DeviceMCP("device_mcp", lifespan=lifespan)
     # FastMCP 1.x does not expose version in its constructor.
     mcp._mcp_server.version = runtime_version()["version"]
     read_only = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True}
@@ -121,8 +138,13 @@ def create_mcp(url: str, token: str):
 
     async def execute(device_id, operation_id, arguments):
         if device_id == "local":
+            try:
+                meta = mcp._mcp_server.request_context.meta
+            except LookupError:  # Direct in-process calls have no MCP request.
+                meta = None
             return await execute_local(
-                make_operation(device_id, operation_id, "bash.execute", arguments)
+                make_operation(device_id, operation_id, "bash.execute", arguments),
+                shell_env=getattr(meta, "shell_env", None),
             )
         if not operation_id:
             raise ValueError("remote operation_id required")

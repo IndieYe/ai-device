@@ -224,3 +224,112 @@ async def test_stdio_read_file_max_chars_contract(tmp_path):
                 )
                 assert result.isError
                 assert len(calls) == before
+
+
+async def test_unknown_arguments_rejected_before_dispatch(tmp_path):
+    target = tmp_path / "sentinel"
+    target.write_text("original")
+    with center() as (port, calls):
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=["-m", "device_runtime.mcp_server"],
+            env={
+                "HOME": str(tmp_path),
+                "DEVICE_RUNTIME_API_URL": f"http://127.0.0.1:{port}/device-runtime",
+                "DEVICE_RUNTIME_ADMIN_TOKEN": "isolated-stdio-token",
+            },
+        )
+        async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
+            await session.initialize()
+            for tool in (await session.list_tools()).tools:
+                assert tool.inputSchema["additionalProperties"] is False
+                result = await session.call_tool(tool.name, {"unexpected": "not-for-echo"})
+                assert result.isError and "Unknown tool argument" in result.content[0].text
+                assert "not-for-echo" not in result.content[0].text
+            for name, args in [
+                ("write_file", {"path": str(target), "content": "changed", "dry_run": True}),
+                (
+                    "edit_file",
+                    {
+                        "path": str(target),
+                        "edits": [{"oldText": "original", "newText": "changed"}],
+                        "dryRun": True,
+                    },
+                ),
+                (
+                    "insert_file",
+                    {"path": str(target), "text": "changed", "at_end": True, "dryRun": True},
+                ),
+                ("run", {"argv": ["touch", str(tmp_path / "bad")], "workdir": str(tmp_path)}),
+                ("bash", {"command": "true", "stdin": "data"}),
+                ("script", {"script": "true", "workdir": str(tmp_path)}),
+            ]:
+                for identity in [
+                    {"device_id": "local"},
+                    {"device_id": "test-device", "operation_id": "no-dispatch"},
+                ]:
+                    result = await session.call_tool(name, {**identity, **args})
+                    assert result.isError and "Unknown tool argument" in result.content[0].text
+                    assert target.read_text() == "original" and not (tmp_path / "bad").exists()
+            assert not calls
+
+
+async def test_host_identity_is_per_request_and_local_commands_only(tmp_path):
+    import asyncio
+
+    token_key = "AI_ASSISTANT_SANDBOX_CONTEXT_TOKEN"
+    with center() as (port, calls):
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=["-m", "device_runtime.mcp_server"],
+            env={
+                "HOME": str(tmp_path),
+                "DEVICE_RUNTIME_API_URL": f"http://127.0.0.1:{port}/device-runtime",
+                "DEVICE_RUNTIME_ADMIN_TOKEN": "isolated-stdio-token",
+                token_key: "stale",
+                "AI_ASSISTANT_SESSION_ID": "stale",
+                "AI_ASSISTANT_AGENT_ID": "stale",
+            },
+        )
+        async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
+            await session.initialize()
+
+            async def check(i):
+                env = {
+                    token_key: "fixture-only",
+                    "AI_ASSISTANT_SESSION_ID": f"ses-{i}",
+                    "AI_ASSISTANT_PROJECT_ID": "pro-1",
+                    "AI_ASSISTANT_SANDBOX_RUNTIME_GENERATION": "2",
+                    "INJECT_UNRELATED": "unexpected",
+                }
+                probe = 'test -n "$AI_ASSISTANT_SANDBOX_CONTEXT_TOKEN" && test -z "$INJECT_UNRELATED$AI_ASSISTANT_AGENT_ID" && printf %s "$AI_ASSISTANT_SESSION_ID"'
+                mode, source = [
+                    ("bash", {"command": probe}),
+                    ("run", {"argv": ["/bin/sh", "-c", probe]}),
+                    ("script", {"script": probe}),
+                ][i - 1]
+                result = await session.call_tool(
+                    mode, {"device_id": "local", **source}, meta={"shell_env": env}
+                )
+                assert not result.isError and "fixture-only" not in result.content[0].text
+                assert json.loads(result.content[0].text)["result"]["data"]["output"] == f"ses-{i}"
+                await session.call_tool(
+                    mode,
+                    {"device_id": "test-device", "operation_id": f"op-{i}", **source},
+                    meta={"shell_env": env},
+                )
+
+            await asyncio.gather(*(check(i) for i in range(1, 4)))
+            assert (
+                len(calls) == 3
+                and "fixture-only" not in json.dumps(calls)
+                and "shell_env" not in json.dumps(calls)
+            )
+            result = await session.call_tool(
+                "bash",
+                {
+                    "device_id": "local",
+                    "command": 'test -z "$AI_ASSISTANT_SESSION_ID$AI_ASSISTANT_SANDBOX_CONTEXT_TOKEN$AI_ASSISTANT_AGENT_ID"',
+                },
+            )
+            assert json.loads(result.content[0].text)["state"] == "succeeded"

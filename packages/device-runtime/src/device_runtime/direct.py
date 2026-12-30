@@ -57,7 +57,49 @@ def _receipt(action, data):
     }
 
 
-async def execute_local(op, *, token_env=None):
+_SCOPE_KEYS = ("AI_ASSISTANT_BRANCH_ID", "AI_ASSISTANT_SANDBOX_RUNTIME_GENERATION")
+_CONTEXT_TOKEN = "AI_ASSISTANT_SANDBOX_CONTEXT_TOKEN"
+_CONTEXT_KEYS = (
+    *_SCOPE_KEYS,
+    _CONTEXT_TOKEN,
+    "AI_ASSISTANT_SESSION_ID",
+    "AI_ASSISTANT_PROJECT_ID",
+    "AI_ASSISTANT_AGENT_ID",
+    "AI_ASSISTANT_WORK_DIR",
+)
+
+
+def _command_env(shell_env, token_env):
+    # The stdio host supplies per-call metadata. Never inherit a previous caller,
+    # accept arbitrary environment overrides or persist context in an Operation.
+    env = os.environ.copy()
+    for key in (*_CONTEXT_KEYS, "AI_ASSISTANT_CALLER_SESSION_ID"):
+        env.pop(key, None)
+    if isinstance(shell_env, dict) and shell_env.get(_CONTEXT_TOKEN):
+        selected = {key: shell_env[key] for key in _CONTEXT_KEYS if key in shell_env}
+        if (
+            not all(isinstance(v, str) and v and "\0" not in v for v in selected.values())
+            or not selected.get("AI_ASSISTANT_PROJECT_ID")
+            or not selected.get("AI_ASSISTANT_SESSION_ID")
+            or sum(key in selected for key in _SCOPE_KEYS) != 1
+        ):
+            raise ValueError("invalid host CLI context")
+        # Authentication and expiry are verified by the issuing host's CLI API.
+        env.update(selected)
+    for key in (
+        "DEVICE_RUNTIME_ADMIN_TOKEN",
+        "DEVICE_RUNTIME_DEVICE_TOKENS",
+        "DEVICE_RUNTIME_TOKEN",
+        "DEVICE_RUNTIME_API_URL",
+        "BASH_CALLER_CONTEXT_TOKEN",
+        token_env,
+    ):
+        if key:
+            env.pop(key, None)
+    return env
+
+
+async def execute_local(op, *, token_env=None, shell_env=None):
     if op.device_id != "local":
         raise ValueError("explicit local device required")
     from importlib.util import find_spec
@@ -74,17 +116,7 @@ async def execute_local(op, *, token_env=None):
             return {"device_id": "local", "state": state, "result": result}
         finally:
             await executor.aclose()
-    env = os.environ.copy()
-    for key in (
-        "DEVICE_RUNTIME_ADMIN_TOKEN",
-        "DEVICE_RUNTIME_DEVICE_TOKENS",
-        "DEVICE_RUNTIME_TOKEN",
-        "DEVICE_RUNTIME_API_URL",
-        "BASH_CALLER_CONTEXT_TOKEN",
-        token_env,
-    ):
-        if key:
-            env.pop(key, None)
+    env = _command_env(shell_env, token_env)
     # Keep the command's output streams independent from MCP stdio. In particular
     # no inherited pipe may keep the caller waiting after BACKGROUND is returned.
     args = [sys.executable, *(["-I"] if sys.flags.isolated else ["-P"]), "-m", __name__]
