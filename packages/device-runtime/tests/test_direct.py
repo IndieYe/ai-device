@@ -185,3 +185,154 @@ async def test_concurrent_failure_and_env(tmp_path, monkeypatch):
         data = r["result"]["data"]
         assert data["exit_code"] == code and data["output"].strip() == str(code)
         assert r["state"] == data["state"] == ("failed" if code else "succeeded")
+
+
+async def test_large_local_output_and_expiry(tmp_path, monkeypatch):
+    import time
+    from pathlib import Path
+
+    from device_runtime.direct import _expire, _root
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    root = _root()
+    op = make_operation(
+        "local",
+        None,
+        "bash.execute",
+        {
+            "argv": [sys.executable, "-c", 'import sys;sys.stdout.write("x"*17000000)'],
+            "bytes": 3,
+            "timeout": 0.001,
+        },
+    )
+    first = (await execute_local(op))["result"]["data"]
+    assert first["code"] == "BACKGROUND"
+    key = first["execution_id"]
+    result = (await local_get(key, 10, 3))["result"]["data"]
+    assert result["output"] == "xxx" and result["total_bytes"] == 17000000
+    path = Path(result["output_path"])
+    assert path.stat().st_size == 17000000 and path.parent.parent == root / key
+    import asyncio
+
+    for _ in range(100):
+        if (root / key / "finished").exists():
+            break
+        await asyncio.sleep(0.01)
+    live = root / ("a" * 32)
+    live.mkdir()
+    (live / "snapshot.json").touch()
+    (root / ("b" * 32)).symlink_to(live, target_is_directory=True)
+    guard = root / ("c" * 32)
+    guard.mkdir()
+    (guard / "finished").touch()
+    (guard / "output").symlink_to(live, target_is_directory=True)
+    _expire(root, time.time() + 86400)
+    assert path.exists()
+    _expire(root, time.time() + 8 * 86400)
+    assert not path.exists() and (live / "snapshot.json").exists() and (guard / "finished").exists()
+    assert (await local_get(key, 0, 0))["state"] == "unknown"
+    with pytest.raises(ValueError):
+        await local_get("12345", 0, 0)
+
+
+def _structured(result):
+    return result[1] if isinstance(result, tuple) else json.loads(result[0].text)
+
+
+async def test_local_patch_and_cli(tmp_path, monkeypatch):
+    from mcp.server.fastmcp.exceptions import ToolError
+
+    from device_runtime.mcp_server import create_mcp
+    from device_runtime.operations_cli import main
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    m = create_mcp("", "")
+    patch = "*** Begin Patch\n*** Add File: example.txt\n+中文\n*** End Patch\n"
+    target = tmp_path / "example.txt"
+    for args in [
+        {"device_id": "remote"},
+        {"device_id": "local", "dryRun": True},
+        {"device_id": "local", "operation_id": "x"},
+    ]:
+        with pytest.raises(ToolError):
+            await m.call_tool("apply_patch", dict(args, patch=patch))
+    result = await m.call_tool(
+        "apply_patch", {"device_id": "local", "patch": patch, "dry_run": True}
+    )
+    assert _structured(result)["state"] == "succeeded" and not target.exists()
+    import asyncio
+
+    src = tmp_path / "patch"
+    src.write_text(patch)
+    assert (
+        await asyncio.to_thread(
+            main, ["apply-patch", "--device-id", "local", "--patch-file", str(src)]
+        )
+        == 0
+    )
+    assert target.read_text().strip() == "中文"
+    result = await m.call_tool("apply_patch", {"device_id": "local", "patch": "invalid"})
+    assert _structured(result)["state"] == "failed" and target.read_text().strip() == "中文"
+
+
+async def test_local_limits_do_not_change_wire(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    from device_runtime.mcp_server import create_mcp
+
+    m = create_mcp("", "")
+    for action, args in [
+        ("bash.execute", {"argv": ["true"] * 4096}),
+        ("bash.execute", {"argv": ["true", "x" * 8193]}),
+        ("bash.execute", {"mode": "script", "script": "#" + "x" * 300000}),
+        ("fs.write_file", {"path": str(tmp_path / "x"), "content": "中" * 300000}),
+        (
+            "fs.edit_file",
+            {"path": str(tmp_path / "x"), "edits": [{"oldText": "x", "newText": "y" * 70000}]},
+        ),
+    ]:
+        make_operation("local", None, action, args)
+        with pytest.raises(ValueError):
+            make_operation("remote", "stable", action, args)
+    result = await m.call_tool(
+        "run", {"device_id": "local", "argv": ["wc", "-c"], "stdin": "x" * (4 * 1024**2)}
+    )
+    assert _structured(result)["result"]["data"]["output"].strip() == "4194304"
+    for args in [
+        {"argv": ["true"] * 4097},
+        {"argv": ["true", "中" * 100000]},
+        {"argv": ["true"], "stdin": "中" * 1500000},
+        {"mode": "script", "script": ""},
+    ]:
+        with pytest.raises(ValueError):
+            make_operation("local", None, "bash.execute", args)
+
+
+async def test_local_cli_large_input_and_preview_budget(tmp_path, monkeypatch):
+    import asyncio
+    import subprocess
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    src = tmp_path / "content"
+    src.write_text("中" * 300000)
+    dest = tmp_path / "dest"
+    cmd = [sys.executable, "-m", "device_runtime.cli", "ops"]
+    await asyncio.to_thread(
+        subprocess.run,
+        [
+            *cmd,
+            "write-file",
+            "--device-id",
+            "local",
+            "--path",
+            str(dest),
+            "--content-file",
+            str(src),
+        ],
+        capture_output=True,
+        check=True,
+    )
+    assert dest.read_bytes() == src.read_bytes()
+    op = make_operation("local", None, "bash.execute", {"argv": ["cat", str(src)], "bytes": 12000})
+    data = (await execute_local(op))["result"]["data"]
+    assert data["truncated"] and 11990 <= data["returned_output_bytes"] <= 12000

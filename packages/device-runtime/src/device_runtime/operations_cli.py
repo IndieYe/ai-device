@@ -10,7 +10,8 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from .direct import execute_local, local_get, make_operation
+from .direct import execute_local, local_get, local_patch, make_operation
+from .local_args import LocalOperation
 from .protocol import MAX_IMAGE_BYTES, MAX_OPERATION_BYTES, ImagePayload
 
 
@@ -59,6 +60,12 @@ def add_operations_parser(modes):
     query.add_argument("--device-id", required=True)
     query.add_argument("--operation-id", required=True)
     query.add_argument("--save-image", type=Path, help="Local destination; never overwrite")
+    patch = commands.add_parser("apply-patch", help="Apply a UTF-8 patch on local only")
+    patch.add_argument("--device-id", required=True, choices=["local"])
+    patch.add_argument("--dry-run", action="store_true")
+    source = patch.add_mutually_exclusive_group(required=True)
+    source.add_argument("--patch")
+    source.add_argument("--patch-file", help="Local UTF-8 file or - for stdin")
     for command in ACTIONS:
         item = commands.add_parser(
             command,
@@ -138,27 +145,28 @@ def add_operations_parser(modes):
     return parser
 
 
-def read_local_text(path):
+def read_local_text(path, limit):
     # Local input is always explicit. Device paths are never opened locally.
     if path == "-":
-        text = sys.stdin.read(MAX_OPERATION_BYTES + 1)
+        text = sys.stdin.read(limit + 1)
     else:
         with Path(path).open(encoding="utf-8") as stream:
-            text = stream.read(MAX_OPERATION_BYTES + 1)
-    if len(text.encode("utf-8")) > MAX_OPERATION_BYTES:
+            text = stream.read(limit + 1)
+    if len(text.encode("utf-8")) > limit:
         raise InputError("input_too_large")
     return text
 
 
 def operation_from_args(args):
+    limit = LocalOperation.payload_limit if args.device_id == "local" else MAX_OPERATION_BYTES
     values = vars(args).copy()
     command = args.operation_command
     for field in ("stdin", "content", "text"):
         path = values.pop(field + "_file", None)
         if path is not None:
-            values[field] = read_local_text(path)
+            values[field] = read_local_text(path, limit)
     if command == "edit-file":
-        text = read_local_text(args.edits_file) if args.edits_file else args.edits_json
+        text = read_local_text(args.edits_file, limit) if args.edits_file else args.edits_json
         values["edits"] = json.loads(text)
     if command == "run":
         argv = values["argv"]
@@ -168,7 +176,7 @@ def operation_from_args(args):
         if command == "bash":
             values["command"] = args.command
         if command == "script" and args.script_file:
-            values["script"] = read_local_text(args.script_file)
+            values["script"] = read_local_text(args.script_file, limit)
     from .protocol import ARGUMENTS
 
     model = ARGUMENTS[ACTIONS[command]]
@@ -215,6 +223,11 @@ def save_image(receipt, destination):
 
 
 async def execute(args):
+    if args.operation_command == "apply-patch":
+        patch = (
+            args.patch if args.patch is not None else read_local_text(args.patch_file, 4 * 1024**2)
+        )
+        return await local_patch(args.device_id, patch, args.dry_run)
     # Validate payload before network access (including reading explicit local inputs).
     operation = (
         operation_from_args(args)

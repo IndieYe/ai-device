@@ -255,7 +255,8 @@ def test_images_raw_or_explicit_exclusive_save(mock_api, capsys, tmp_path):
 
 
 @pytest.mark.parametrize(
-    "command", ["ops", *["ops " + c for c in ["list-devices", "get-operation", *cli.ACTIONS]]]
+    "command",
+    ["ops", *["ops " + c for c in ["list-devices", "get-operation", "apply-patch", *cli.ACTIONS]]],
 )
 def test_real_cli_help(command):
     process = subprocess.run(
@@ -436,7 +437,7 @@ async def test_cli_command_set_matches_mcp(monkeypatch):
     expected = {
         command.replace("-", "_") for command in ["list-devices", "get-operation", *cli.ACTIONS]
     }
-    assert names == expected | {"get_version"}
+    assert names == expected | {"get_version", "apply_patch"}
 
 
 def test_local_input_bounded_before_submit(mock_api, tmp_path, capsys):

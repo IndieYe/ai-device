@@ -11,14 +11,18 @@ import re
 import subprocess
 import sys
 import threading
+import time
 import uuid
 from pathlib import Path
 
-from .protocol import Operation, canonical
-
 
 def make_operation(device_id, operation_id, action, arguments):
+    from .local_args import LocalOperation
+    from .protocol import Operation
+
+    model = Operation
     if device_id == "local":
+        model = LocalOperation
         if operation_id is not None:
             raise ValueError("local does not support operation_id")
         operation_id = uuid.uuid4().hex
@@ -30,9 +34,7 @@ def make_operation(device_id, operation_id, action, arguments):
             arguments[key] = str(Path(arguments[key]).expanduser().absolute())
     elif operation_id is None:
         raise ValueError("remote operation_id required")
-    return Operation(
-        device_id=device_id, operation_id=operation_id, action=action, arguments=arguments
-    )
+    return model(device_id=device_id, operation_id=operation_id, action=action, arguments=arguments)
 
 
 def _root():
@@ -99,16 +101,27 @@ def _command_env(shell_env, token_env):
     return env
 
 
+async def local_patch(device_id, patch, dry_run):
+    if device_id != "local" or type(dry_run) is not bool or len(patch.encode()) > 4 * 1024**2:
+        raise ValueError("invalid local patch")
+    from mcp_server_fs.core import apply_patch
+
+    data = (await asyncio.to_thread(apply_patch, patch, dry_run=dry_run)).data
+    return _receipt(
+        "fs.apply_patch", {**data, "state": "succeeded" if data["success"] else "failed"}
+    )
+
+
 async def execute_local(op, *, token_env=None, shell_env=None):
     if op.device_id != "local":
         raise ValueError("explicit local device required")
     from importlib.util import find_spec
 
-    from .executor import LocalExecutor
-
     if not all(find_spec(name) for name in ("mcp_server_bash", "mcp_server_fs")):
         raise ImportError("local requires the client extra")
     if op.action != "bash.execute":
+        from .executor import LocalExecutor
+
         executor = LocalExecutor(await asyncio.to_thread(_root), "local")
         try:
             state, result = await executor(op)
@@ -149,32 +162,69 @@ def _submit(args, env, payload):
 
 def _save(directory, data):
     tmp = directory / "snapshot.tmp"
-    tmp.write_text(canonical({k: v for k, v in data.items() if k != "output"}))
+    tmp.write_text(json.dumps({k: v for k, v in data.items() if k != "output"}))
     tmp.replace(directory / "snapshot.json")
 
 
-async def _owner(op):
+def _expire(root, now):
+    # Only new, explicitly finished owners are eligible. Never interpret paths
+    # from snapshots as deletion targets, or follow links into user directories.
+    marker = root / ".last-sweep"
+    if marker.is_symlink() or (marker.exists() and now - marker.stat().st_mtime < 3600):
+        return
+    marker.touch(mode=0o600)
+    for directory in root.iterdir():
+        if not re.fullmatch("[0-9a-f]{32}", directory.name) or directory.is_symlink():
+            continue
+        done = directory / "finished"
+        try:
+            if done.is_symlink() or not done.is_file() or now - done.stat().st_mtime < 604800:
+                continue
+            out = directory / "output"
+            if out.is_symlink():
+                continue
+            if out.is_dir():
+                for item in out.iterdir():
+                    if re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{6}\.log", item.name):
+                        item.unlink(missing_ok=True)
+                out.rmdir()
+            artifacts = directory / "artifacts"
+            if artifacts.exists():
+                artifacts.rmdir()  # only empty, never remove unknown files
+            for name in ("snapshot.json", "owner.lock", "finished"):
+                (directory / name).unlink(missing_ok=True)
+            directory.rmdir()
+        except OSError:
+            # Concurrent readers/sweepers or unexpected contents: never recurse.
+            continue
+
+
+async def _owner(execution_id, arguments):
     import fcntl
 
-    from .executor import LocalExecutor
+    from .command_executor import CommandExecutor
 
     lease = None
     root = _root()
-    executor = LocalExecutor(root, "local")
     try:
-        data = await executor._run_command(op.arguments)
+        _expire(root, time.time())
+    except OSError:
+        pass  # Maintenance must not prevent command execution.
+    directory = root / execution_id
+    directory.mkdir(mode=0o700)
+    executor = CommandExecutor(directory)
+    try:
+        data = await executor._run_command(arguments)
         pid = data.pop("background_pid", None)
         if data["code"] != "BACKGROUND":
             data["state"] = "succeeded" if data["success"] else "failed"
-            print(canonical(data), flush=True)
+            print(json.dumps(data), flush=True)
             return
-        directory = root / op.operation_id
-        directory.mkdir(mode=0o700)
         lease = (directory / "owner.lock").open("xb")
         fcntl.flock(lease, fcntl.LOCK_EX)
-        data.update(state="running", execution_id=op.operation_id)
+        data.update(state="running", execution_id=execution_id)
         _save(directory, data)
-        print(canonical(data), flush=True)
+        print(json.dumps(data), flush=True)
         sys.stdout.close()
         while True:
             result = await executor.runtime.get_background_result(pid, timeout=30, output_bytes=0)
@@ -182,7 +232,7 @@ async def _owner(op):
                 result.pop("background_pid", None)
                 result.update(
                     state="succeeded" if result["success"] else "failed",
-                    execution_id=op.operation_id,
+                    execution_id=execution_id,
                 )
                 _save(directory, result)
                 break
@@ -190,19 +240,25 @@ async def _owner(op):
         if lease is not None:
             lease.close()
         await executor.aclose()
+        (directory / "finished").touch(mode=0o600)
 
 
 def _snapshot(execution_id, budget):
-    import fcntl
-
-    f = _root() / execution_id / "snapshot.json"
-    if not f.is_file():
+    try:
+        return _read_snapshot(execution_id, budget)
+    except FileNotFoundError:  # Expired while being read.
         return {
             "success": False,
             "state": "unknown",
             "code": "EXECUTION_NOT_FOUND",
             "execution_id": execution_id,
         }
+
+
+def _read_snapshot(execution_id, budget):
+    import fcntl
+
+    f = _root() / execution_id / "snapshot.json"
     data = json.loads(f.read_text())
     if data["state"] == "running":
         try:
@@ -252,11 +308,12 @@ async def local_get(execution_id, timeout, output_bytes):
 
 
 if __name__ == "__main__":
-    request = Operation.model_validate_json(sys.stdin.buffer.read())
+    # Private stdin pipe; the parent has already validated LocalOperation.
+    request = json.load(sys.stdin.buffer)
     if (
-        request.device_id != "local"
-        or request.action != "bash.execute"
-        or not re.fullmatch("[a-f0-9]{32}", request.operation_id)
+        request["device_id"] != "local"
+        or request["action"] != "bash.execute"
+        or not re.fullmatch("[a-f0-9]{32}", request["operation_id"])
     ):
         raise ValueError("invalid execution owner request")
-    asyncio.run(_owner(request))
+    asyncio.run(_owner(request["operation_id"], request["arguments"]))

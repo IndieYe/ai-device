@@ -11,12 +11,12 @@ from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import CallToolResult, ImageContent, TextContent
 from pydantic import Field
 
-from .direct import execute_local, local_get, make_operation
+from .direct import execute_local, local_get, local_patch, make_operation
 from .http_client import DeviceAPI
+from .local_args import MIB, LocalEdit
 from .protocol import (
     MAX_IMAGE_BYTES,
     MAX_READ_CHARS,
-    Edit,
     Identifier,
     ImagePayload,
     canonical,
@@ -155,17 +155,17 @@ def create_mcp(url: str, token: str):
         device_id: Target,
         *,
         operation_id: OperationID = None,
-        argv: Annotated[list[str], Field(min_length=1, max_length=256)],
+        argv: Annotated[list[str], Field(min_length=1, max_length=4096)],
         cwd: DeviceCwd = None,
         timeout: Annotated[float, Field(strict=True, gt=0, le=300)] = 60,
         bytes: Annotated[int, Field(strict=True, ge=0, le=131072)] = 8192,
         timeout_behavior: Literal["background", "kill"] = "background",
-        stdin: Annotated[str | None, Field(max_length=262144)] = None,
+        stdin: Annotated[str | None, Field(max_length=4 * MIB)] = None,
         purpose: Annotated[str | None, Field(max_length=1000)] = None,
     ) -> dict:
         """Execute argv on the explicit device. timeout is foreground wait; default continues in background.
 
-        Remote: keep operation_id for recovery; never replay uncertain execution under a new ID.
+        Local: up to 4096 argv items (256 KiB total), stdin 4 MiB. Remote: 256 items, 8192 characters each; keep operation_id for recovery; never replay uncertain execution under a new ID.
         Paths belong to device. Use get with the returned execution_id, not a PID.
         """
         return await execute(
@@ -220,7 +220,7 @@ def create_mcp(url: str, token: str):
         timeout: Annotated[float, Field(strict=True, gt=0, le=300)] = 60,
         bytes: Annotated[int, Field(strict=True, ge=0, le=131072)] = 8192,
         timeout_behavior: Literal["background", "kill"] = "background",
-        stdin: Annotated[str | None, Field(max_length=262144)] = None,
+        stdin: Annotated[str | None, Field(max_length=4 * MIB)] = None,
         purpose: str | None = None,
     ) -> dict:
         """Run a managed Bash script after bash -n. Script and stdin are separate device artifacts."""
@@ -288,12 +288,21 @@ def create_mcp(url: str, token: str):
         )
 
     @mcp.tool(annotations=action)
+    async def apply_patch(
+        device_id: Literal["local"],
+        patch: str,
+        dry_run: Annotated[bool, Field(strict=True)] = False,
+    ) -> dict:
+        """Local only: UTF-8 *** Begin Patch ... *** End Patch. Add, Update, Move or Delete File. dry_run previews without writing."""
+        return await local_patch(device_id, patch, dry_run)
+
+    @mcp.tool(annotations=action)
     async def write_file(
         device_id: Target,
         *,
         operation_id: OperationID = None,
         path: DevicePath,
-        content: Annotated[str, Field(max_length=262144)],
+        content: Annotated[str, Field(max_length=4 * MIB)],
     ) -> dict:
         """Write an explicit device path. Remote stable ID deduplicates; unknown/failed may have side effects."""
         return await submit_and_wait(
@@ -306,7 +315,7 @@ def create_mcp(url: str, token: str):
         *,
         operation_id: OperationID = None,
         path: DevicePath,
-        edits: Annotated[list[Edit], Field(min_length=1, max_length=64)],
+        edits: Annotated[list[LocalEdit], Field(min_length=1, max_length=1024)],
         dry_run: Annotated[bool, Field(strict=True)] = False,
         include_diff: Annotated[bool, Field(strict=True)] = False,
     ) -> dict:
@@ -329,7 +338,7 @@ def create_mcp(url: str, token: str):
         *,
         operation_id: OperationID = None,
         path: DevicePath,
-        text: Annotated[str, Field(max_length=262144)],
+        text: Annotated[str, Field(max_length=4 * MIB)],
         line: Annotated[int | None, Field(strict=True, ge=1)] = None,
         before: Annotated[str | None, Field(min_length=1, max_length=65536)] = None,
         after: Annotated[str | None, Field(min_length=1, max_length=65536)] = None,

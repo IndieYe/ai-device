@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
@@ -77,10 +77,13 @@ class ExecutionArgs(Model):
         ):
             raise ValueError("provide exactly the input for the execution mode")
         if self.mode == "run":
-            CommandArgs(argv=self.argv, cwd=self.cwd, stdin=self.stdin)
+            self.validate_command()
         elif "\0" in values[self.mode]:
             raise ValueError("NUL in shell source")
         return self
+
+    def validate_command(self):
+        CommandArgs(argv=self.argv, cwd=self.cwd, stdin=self.stdin)
 
 
 class ExecutionGetArgs(Model):
@@ -183,9 +186,12 @@ class Operation(Model):
     action: Action
     arguments: dict
 
+    argument_models: ClassVar = ARGUMENTS
+    payload_limit: ClassVar = MAX_OPERATION_BYTES
+
     @model_validator(mode="after")
     def normalized(self, info: ValidationInfo):
-        args_model = ARGUMENTS[self.action]
+        args_model = self.argument_models[self.action]
         if self.action == "fs.read_file" and (info.context or {}).get("accept_legacy_wire_read"):
             args_model = _LegacyWireReadArgs
         args = args_model.model_validate(self.arguments).model_dump()
@@ -196,7 +202,7 @@ class Operation(Model):
         if path is not None and (not path.startswith("/") or "\0" in path):
             raise ValueError("device paths must be absolute POSIX paths")
         self.arguments = args
-        if len(canonical(self.model_dump()).encode()) > MAX_OPERATION_BYTES:
+        if len(canonical(self.model_dump()).encode()) > self.payload_limit:
             raise ValueError("operation payload too large")
         return self
 
