@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from ..io_utils import atomic_write_text
+from ..matching import AmbiguousMatchError, find_unique_match
 from ..path_utils import validate_path
 from ..responses import (
     build_action_summary,
@@ -52,20 +53,9 @@ def edit_file(
             new_text = edit["newText"]
             if not old_text:
                 raise ValueError(f"Empty oldText at edit index {index}")
-            first = modified_content.find(old_text)
-            if first < 0:
-                raise ValueError(f"Could not find exact match for edit at index {index}")
-            # Advance one character, not len(old_text): 'aa' overlaps in 'aaa'.
-            pos = modified_content.find(old_text, first + 1)
-            if pos >= 0:
-                line = modified_content.count("\n", 0, first) + 1
-                lines = [line]
-                previous = first
-                while pos >= 0 and len(lines) < 20:
-                    line += modified_content.count("\n", previous, pos)
-                    lines.append(line)
-                    previous = pos
-                    pos = modified_content.find(old_text, previous + 1)
+            try:
+                match = find_unique_match(modified_content, old_text)
+            except AmbiguousMatchError as exc:
                 return FileResult(
                     data=build_error_response(
                         code="AMBIGUOUS_MATCH",
@@ -73,15 +63,19 @@ def edit_file(
                         details={
                             "path": str(file_path),
                             "edit_index": index,
-                            "match_count": len(lines) if pos < 0 else None,
-                            "match_lines": lines,
-                            "truncated": pos >= 0,
+                            **exc.details,
                             "dry_run": dry_run,
                         },
                     ),
                     metadata={"path": str(file_path), "error_code": "AMBIGUOUS_MATCH"},
                 )
-            modified_content = modified_content.replace(old_text, new_text, 1)
+            if match is None:
+                raise ValueError(f"Could not find exact match for edit at index {index}")
+            modified_content = (
+                modified_content[: match.index]
+                + new_text
+                + modified_content[match.index + match.length :]
+            )
 
         diff_text = "\n".join(
             difflib.unified_diff(

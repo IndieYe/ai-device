@@ -140,3 +140,14 @@ def test_candidate_lines_are_bounded(tmp_path):
     assert details["truncated"] and details["match_count"] is None
     assert details["match_lines"] == list(range(1, 21))
     assert target.read_text() == "x\n" * 21
+
+
+def test_edit_does_not_relax_final_newline_like_patch(tmp_path):
+    from mcp_server_fs.core import edit_file
+
+    target = tmp_path / "sample.txt"
+    target.write_text("same\nsame", encoding="utf-8")
+    edits = [{"oldText": "same\n", "newText": "other\n"}]
+    assert edit_file(str(target), edits).data["success"]
+    assert edit_file(str(target), edits).data["error"]["code"] == "EDIT_FILE_ERROR"
+    assert target.read_text(encoding="utf-8") == "other\nsame"

@@ -100,6 +100,8 @@ MCP 请求被取消时，服务停止等待该请求并保持连接可用；已�
 
 `edit_file` 按顺序在上一步结果中匹配非空 `oldText`，仅唯一匹配才替换（包含重叠位置）。多处匹配返回 `AMBIGUOUS_MATCH`，整批不写。`error.details` 提供从 0 开始的 `edit_index`、当前文本从 1 开始的候选行号 `match_lines`（同一行可重复），超过 20 处仅列前 20 处，`truncated=true`、`match_count=null`。请补足上下文后再提交。预演同样校验。
 
+`apply_patch` 共用上述唯一匹配和候选行号规则。歧义仍返回 `PATCH_CONTEXT_AMBIGUOUS`，`error.details` 包含 `path`、从 0 开始的 `hunk_index` 及 `match_lines`、`match_count`、`truncated`。行号基于当前块应用前的中间文本。仅补丁允许最后一行缺少末尾换行；此处也计入候选。
+
 `edit_file` 和 `insert_file` 默认不会返回 diff。只有显式传入 `include_diff=true` 时才会附带 diff；非必要情况下请保持关闭，以避免增加不必要的 token 消耗。
 
 权限语义说明：对已有文件执行 `write_file` / `edit_file` / `insert_file` / `apply_patch(Update/Move)` 时，会保留原文件的权限位（例如 executable bit）；新建文件时仍遵循系统默认创建权限（受 `umask` 影响）。

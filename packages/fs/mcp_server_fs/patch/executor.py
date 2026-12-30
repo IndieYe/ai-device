@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Dict, Iterable
 
 from ..io_utils import atomic_write_text
+from ..matching import AmbiguousMatchError, MatchResult, find_unique_match
 from ..path_utils import validate_path
 from .errors import PatchError
 from .models import PatchDocument, PatchHunk, PatchOperation
@@ -22,14 +23,6 @@ class SnapshotEntry:
     existed: bool
     content: str | None
     mode: int | None
-
-
-@dataclass
-class MatchResult:
-    """Resolved position and length for a unique hunk match."""
-
-    index: int
-    length: int
 
 
 def _resolve_patch_path(path_str: str) -> Path:
@@ -117,53 +110,21 @@ def _find_exact_match(
             {"path": path, "hunk_index": hunk_index},
         )
 
-    candidates: list[MatchResult] = []
-    start = 0
-    while True:
-        index = content.find(old_text, start)
-        if index == -1:
-            break
-        candidates.append(MatchResult(index=index, length=len(old_text)))
-        start = index + 1
-        if len(candidates) > 1:
-            break
-
-    # Allow the final line of a hunk to match EOF even when the file does not
-    # end with a trailing newline.
-    if len(candidates) <= 1 and old_text.endswith("\n"):
-        old_text_without_newline = old_text[:-1]
-        if old_text_without_newline:
-            eof_index = len(content) - len(old_text_without_newline)
-            if (
-                eof_index >= 0
-                and content.endswith(old_text_without_newline)
-                and old_text != old_text_without_newline
-                and not any(
-                    candidate.index == eof_index
-                    and candidate.length == len(old_text_without_newline)
-                    for candidate in candidates
-                )
-            ):
-                candidates.append(
-                    MatchResult(
-                        index=eof_index,
-                        length=len(old_text_without_newline),
-                    )
-                )
-
-    if not candidates:
+    try:
+        match = find_unique_match(content, old_text, allow_missing_final_newline=True)
+    except AmbiguousMatchError as exc:
+        raise PatchError(
+            "PATCH_CONTEXT_AMBIGUOUS",
+            f"Failed to apply hunk in {path}: context is ambiguous",
+            {"path": path, "hunk_index": hunk_index, **exc.details},
+        ) from exc
+    if match is None:
         raise PatchError(
             "PATCH_CONTEXT_NOT_FOUND",
             f"Failed to apply hunk in {path}: context not found",
             {"path": path, "hunk_index": hunk_index},
         )
-    if len(candidates) > 1:
-        raise PatchError(
-            "PATCH_CONTEXT_AMBIGUOUS",
-            f"Failed to apply hunk in {path}: context is ambiguous",
-            {"path": path, "hunk_index": hunk_index},
-        )
-    return candidates[0]
+    return match
 
 
 def _apply_hunks(content: str, operation: PatchOperation) -> str:

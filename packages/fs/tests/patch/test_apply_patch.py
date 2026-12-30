@@ -363,3 +363,31 @@ def test_apply_patch_rejects_conflicting_target_paths(temp_dir):
 
     assert result["success"] is False
     assert result["error"]["code"] == "PATCH_INVALID_OPERATION"
+
+
+@pytest.mark.parametrize("count", [2, 20, 21])
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_patch_reports_candidates_in_intermediate_text(tmp_path, count, dry_run):
+    target = tmp_path / "repeat.txt"
+    original = "first\n" + "\n".join(["重复"] * count)
+    target.write_text(original, encoding="utf-8")
+    patch = f"""*** Begin Patch
+*** Update File: {target}
+@@
+-first
++one
++two
+@@
+-重复
++changed
+*** End Patch"""
+    tool = get_original_function("apply_patch")
+    result = load_tool_result_json(tool(patch, dry_run=dry_run))
+    assert result["error"]["code"] == "PATCH_CONTEXT_AMBIGUOUS"
+    details = result["error"]["details"]
+    assert details["hunk_index"] == 1
+    assert details["match_lines"] == list(range(3, 3 + min(count, 20)))
+    assert details["match_count"] == (count if count <= 20 else None)
+    assert details["truncated"] == (count > 20)
+    assert result["applied"] is False
+    assert target.read_text(encoding="utf-8") == original
