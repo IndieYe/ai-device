@@ -102,6 +102,14 @@ MCP 请求被取消时，服务停止等待该请求并保持连接可用；已�
 
 `apply_patch` 共用上述唯一匹配和候选行号规则。歧义仍返回 `PATCH_CONTEXT_AMBIGUOUS`，`error.details` 包含 `path`、从 0 开始的 `hunk_index` 及 `match_lines`、`match_count`、`truncated`。行号基于当前块应用前的中间文本。仅补丁允许最后一行缺少末尾换行；此处也计入候选。
 
+`edit_file` 和 `apply_patch` 用同一份原始快照模拟编辑和恢复；预演不提交。涉及多个路径时先在各原文件同目录准备原始字节备份；单路径原子替换无需该备份。正式执行先准备所有新内容，再复核文件身份、权限、大小和时间戳，发现变化返回 `FILE_CHANGED`。补丁新建路径（含移动目标、恢复已删除文件）通过同目录硬链接发布，不覆盖竞争创建的文件；文件系统不支持硬链接时该步骤失败。已有文件仍逐个原子替换。提交失败时查看 `error.details.state`：
+
+- `rejected`：未发布文件变更；`rolled_back`：已按逆序恢复本次提交的文件内容和权限位。
+- `partial`：存在无法安全恢复的路径（`success=false`、`applied=null`）。先核对 `recovery_required` 和 `recovery_errors`，不要盲目重放。恢复时跳过检测到外部修改的文件；移动源恢复失败时保留目标副本。`recovery_backups` 将未恢复的原路径映射到保留的 `.fs-recovery-*.bak` 原件；核对后再手动恢复和清理，不要把这些可能含敏感内容的文件提交到仓库。移动删除源之前及提交结束前复核目标版本。
+
+仅同进程内这两个入口的提交与恢复互斥，不隔离外部写入；复核与实际写入之间仍有竞争窗口。不是跨文件原子事务，不保证进程崩溃或断电时恢复。清理异常见 `warnings`（失败时位于 `error.details`）。
+
+
 `edit_file` 和 `insert_file` 默认不会返回 diff。只有显式传入 `include_diff=true` 时才会附带 diff；非必要情况下请保持关闭，以避免增加不必要的 token 消耗。
 
 权限语义说明：对已有文件执行 `write_file` / `edit_file` / `insert_file` / `apply_patch(Update/Move)` 时，会保留原文件的权限位（例如 executable bit）；新建文件时仍遵循系统默认创建权限（受 `umask` 影响）。
@@ -113,7 +121,7 @@ MCP 请求被取消时，服务停止等待该请求并保持连接可用；已�
 - `write_file(path, content)` - 创建/覆盖文件（原子写入）；适合新建文件或整文件重写，返回精简元数据
 - `edit_file(path, edits, dry_run=false, include_diff=false)` - 基于文本精确匹配的编辑；默认直接写入，仅在 `include_diff=true` 时返回 diff，建议只在预览或调试时开启
 - `insert_file(path, text, line=null, before=null, after=null, at_end=false, dry_run=false, include_diff=false)` - 按行号、锚点或文件末尾插入文本；`line` / `before` / `after` / `at_end` 必须且只能提供一种定位方式，仅在 `include_diff=true` 时返回 diff，建议只在预览或调试时开启。注意：`after` 是“插在匹配字符串之后”，不会自动跳过该行原有换行符；如果目标是“插到下一行”，请把换行包含进 `after` 锚点，或改用 `line` / `before`
-- `apply_patch(patch, dry_run=false)` - 应用自定义 patch DSL，支持 `Add File` / `Delete File` / `Update File` / `Move to`，一次执行多文件文本变更并在失败时回滚；不限制工作区根目录，但只支持 UTF-8 文本文件
+- `apply_patch(patch, dry_run=false)` - 应用自定义 patch DSL，支持 `Add File` / `Delete File` / `Update File` / `Move to`，一次执行多文件文本变更，提交失败时尽力恢复已写路径；不限制工作区根目录，但只支持 UTF-8 文本文件
 
 详细参数说明请参考工具的 docstring。
 

@@ -63,6 +63,6 @@ def apply_patch(patch: str, dry_run: bool = False) -> FileResult:
         error_result = {
             "success": False,
             "error": exc.to_dict(),
-            "applied": False,
+            "applied": None if exc.details.get("state") == "partial" else False,
         }
         return FileResult(data=error_result, metadata={"error_code": exc.code})

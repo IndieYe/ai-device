@@ -3,26 +3,23 @@
 from __future__ import annotations
 
 import builtins
-from dataclasses import dataclass
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Dict, Iterable
 
-from ..io_utils import atomic_write_text
-from ..matching import AmbiguousMatchError, MatchResult, find_unique_match
+from ..commit import (
+    Change,
+    CommitError,
+    FileChangedError,
+    Snapshot,
+    commit_changes,
+    read_snapshot,
+)
 from ..path_utils import validate_path
+from ..simulation import SimulationError, simulate_edits
 from .errors import PatchError
 from .models import PatchDocument, PatchHunk, PatchOperation
 
 MAX_PATCH_FILE_BYTES = 2 * 1024 * 1024
-
-
-@dataclass
-class SnapshotEntry:
-    """Original file state used for rollback."""
-
-    existed: bool
-    content: str | None
-    mode: int | None
 
 
 def _resolve_patch_path(path_str: str) -> Path:
@@ -60,27 +57,24 @@ def _validate_file_size(path: Path) -> None:
         )
 
 
-def _read_text_file(path: Path, *, operation: str) -> str:
+def _read_text_file(path: Path) -> tuple[Snapshot, str]:
     _validate_file_size(path)
     try:
-        content = path.read_text(encoding="utf-8")
+        snapshot = read_snapshot(path)
+        content = snapshot.text()
     except UnicodeDecodeError as exc:
         raise PatchError(
             "PATCH_BINARY_FILE_NOT_SUPPORTED",
-            f"{operation} only supports UTF-8 text files: {path}",
+            f"apply_patch only supports UTF-8 text files: {path}",
             {"path": str(path)},
         ) from exc
     if "\x00" in content:
         raise PatchError(
             "PATCH_BINARY_FILE_NOT_SUPPORTED",
-            f"{operation} only supports text files without null bytes: {path}",
+            f"apply_patch only supports text files without null bytes: {path}",
             {"path": str(path)},
         )
-    return content
-
-
-def _normalize_newlines(content: str) -> str:
-    return content.replace("\r\n", "\n").replace("\r", "\n")
+    return snapshot, content
 
 
 def _build_add_content(operation: PatchOperation) -> str:
@@ -96,54 +90,31 @@ def _render_hunk_text(hunk: PatchHunk, include_kinds: Iterable[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _find_exact_match(
-    content: str,
-    old_text: str,
-    *,
-    path: str,
-    hunk_index: int,
-) -> MatchResult:
-    if old_text == "":
-        raise PatchError(
-            "PATCH_INVALID_OPERATION",
-            "Empty hunk replacements are not supported",
-            {"path": path, "hunk_index": hunk_index},
-        )
-
-    try:
-        match = find_unique_match(content, old_text, allow_missing_final_newline=True)
-    except AmbiguousMatchError as exc:
-        raise PatchError(
-            "PATCH_CONTEXT_AMBIGUOUS",
-            f"Failed to apply hunk in {path}: context is ambiguous",
-            {"path": path, "hunk_index": hunk_index, **exc.details},
-        ) from exc
-    if match is None:
-        raise PatchError(
-            "PATCH_CONTEXT_NOT_FOUND",
-            f"Failed to apply hunk in {path}: context not found",
-            {"path": path, "hunk_index": hunk_index},
-        )
-    return match
-
-
 def _apply_hunks(content: str, operation: PatchOperation) -> str:
-    updated = _normalize_newlines(content)
-    for hunk_index, hunk in enumerate(operation.hunks):
-        old_text = _render_hunk_text(hunk, {"context", "delete"})
-        new_text = _render_hunk_text(hunk, {"context", "add"})
-        match = _find_exact_match(
-            updated,
-            old_text,
-            path=operation.path,
-            hunk_index=hunk_index,
+    replacements = (
+        (
+            _render_hunk_text(hunk, {"context", "delete"}),
+            _render_hunk_text(hunk, {"context", "add"}),
         )
-        updated = (
-            updated[: match.index]
-            + new_text
-            + updated[match.index + match.length :]
+        for hunk in operation.hunks
+    )
+    try:
+        return simulate_edits(
+            content, replacements, allow_missing_final_newline=True
         )
-    return updated
+    except SimulationError as exc:
+        if exc.reason == "empty":
+            code = "PATCH_INVALID_OPERATION"
+            message = "Empty hunk replacements are not supported"
+        elif exc.reason == "missing":
+            code = "PATCH_CONTEXT_NOT_FOUND"
+            message = f"Failed to apply hunk in {operation.path}: context not found"
+        else:
+            code = "PATCH_CONTEXT_AMBIGUOUS"
+            message = f"Failed to apply hunk in {operation.path}: context is ambiguous"
+        raise PatchError(
+            code, message, {"path": operation.path, "hunk_index": exc.index, **exc.details}
+        ) from exc
 
 
 def _validate_operation_graph(document: PatchDocument) -> None:
@@ -190,10 +161,8 @@ def _validate_operation_graph(document: PatchDocument) -> None:
 
 def _simulate_operation(
     operation: PatchOperation,
-    touched_paths: set[Path],
-) -> tuple[dict, Dict[Path, tuple[str | None, int | None]]]:
+) -> tuple[dict, dict[Path, Change]]:
     source_path = _resolve_patch_path(operation.path)
-    touched_paths.add(source_path)
 
     if operation.type == "add":
         if source_path.exists():
@@ -214,7 +183,7 @@ def _simulate_operation(
                 "status": "applied",
                 "hunks": 0,
             },
-            {source_path: (_build_add_content(operation), None)},
+            {source_path: Change(None, _build_add_content(operation).encode("utf-8"))},
         )
 
     if not source_path.exists():
@@ -231,6 +200,7 @@ def _simulate_operation(
             {"path": operation.path},
         )
 
+    snapshot, current_content = _read_text_file(source_path)
     if operation.type == "delete":
         return (
             {
@@ -239,16 +209,13 @@ def _simulate_operation(
                 "status": "applied",
                 "hunks": 0,
             },
-            {source_path: (None, None)},
+            {source_path: Change(snapshot, None)},
         )
 
-    current_content = _read_text_file(source_path, operation="apply_patch")
-    final_content = _apply_hunks(current_content, operation)
-    source_mode = source_path.stat().st_mode
+    final_content = _apply_hunks(current_content, operation).encode("utf-8")
 
     target_path = _resolve_patch_path(operation.move_to) if operation.move_to else source_path
     if operation.move_to:
-        touched_paths.add(target_path)
         if target_path.exists():
             raise PatchError(
                 "PATCH_MOVE_TARGET_EXISTS",
@@ -268,7 +235,12 @@ def _simulate_operation(
                 "status": "applied",
                 "hunks": len(operation.hunks),
             },
-            {source_path: (None, None), target_path: (final_content, source_mode)},
+            {
+                target_path: Change(
+                    None, final_content, snapshot.info.st_mode, move_source=source_path
+                ),
+                source_path: Change(snapshot, None),
+            },
         )
 
     return (
@@ -278,31 +250,8 @@ def _simulate_operation(
             "status": "applied",
             "hunks": len(operation.hunks),
         },
-        {source_path: (final_content, source_mode)},
+        {source_path: Change(snapshot, final_content)},
     )
-
-
-def _build_snapshots(paths: Iterable[Path]) -> Dict[Path, SnapshotEntry]:
-    snapshots: Dict[Path, SnapshotEntry] = {}
-    for path in paths:
-        if path.exists():
-            snapshots[path] = SnapshotEntry(
-                existed=True,
-                content=_read_text_file(path, operation="rollback"),
-                mode=path.stat().st_mode,
-            )
-        else:
-            snapshots[path] = SnapshotEntry(existed=False, content=None, mode=None)
-    return snapshots
-
-
-def _rollback(snapshots: Dict[Path, SnapshotEntry]) -> None:
-    for path, snapshot in snapshots.items():
-        if snapshot.existed:
-            assert snapshot.content is not None
-            atomic_write_text(path, snapshot.content, mode=snapshot.mode)
-        elif path.exists():
-            path.unlink()
 
 
 def execute_patch(document: PatchDocument, dry_run: bool = False) -> dict:
@@ -310,11 +259,22 @@ def execute_patch(document: PatchDocument, dry_run: bool = False) -> dict:
     _validate_operation_graph(document)
 
     operations_result = []
-    final_writes: Dict[Path, tuple[str | None, int | None]] = {}
-    touched_paths: set[Path] = set()
-
+    final_writes: dict[Path, Change] = {}
     for operation in document.operations:
-        result_item, writes = _simulate_operation(operation, touched_paths)
+        try:
+            result_item, writes = _simulate_operation(operation)
+        except FileChangedError as exc:
+            raise PatchError(
+                "FILE_CHANGED", str(exc), {"state": "rejected", "path": str(exc.path)}
+            ) from exc
+        except (OSError, UnicodeEncodeError) as exc:
+            raise PatchError(
+                "PATCH_INTERNAL_ERROR", str(exc), {"state": "rejected", "path": operation.path}
+            ) from exc
+        if final_writes.keys() & writes.keys():
+            raise PatchError(
+                "PATCH_INVALID_OPERATION", "Overlapping paths", {"path": operation.path}
+            )
         operations_result.append(result_item)
         final_writes.update(writes)
 
@@ -337,30 +297,10 @@ def execute_patch(document: PatchDocument, dry_run: bool = False) -> dict:
             "warnings": [],
         }
 
-    snapshots = _build_snapshots(touched_paths)
-    committed_paths: list[Path] = []
     try:
-        for path, (content, mode) in final_writes.items():
-            if content is None:
-                if path.exists():
-                    path.unlink()
-            else:
-                atomic_write_text(path, content, mode=mode)
-            committed_paths.append(path)
-    except Exception as exc:
-        try:
-            _rollback({path: snapshots[path] for path in touched_paths})
-        except Exception as rollback_exc:
-            raise PatchError(
-                "PATCH_INTERNAL_ERROR",
-                "Patch failed and rollback was unsuccessful",
-                {"error": str(exc), "rollback_error": str(rollback_exc)},
-            ) from rollback_exc
-        raise PatchError(
-            "PATCH_INTERNAL_ERROR",
-            "Patch commit failed and changes were rolled back",
-            {"error": str(exc)},
-        ) from exc
+        warnings = commit_changes(final_writes)
+    except CommitError as exc:
+        raise PatchError(exc.code or "PATCH_INTERNAL_ERROR", str(exc), exc.details) from exc
 
     return {
         "success": True,
@@ -373,5 +313,5 @@ def execute_patch(document: PatchDocument, dry_run: bool = False) -> dict:
             "hunks_applied": sum(op["hunks"] for op in operations_result),
         },
         "operations": operations_result,
-        "warnings": [],
+        "warnings": warnings,
     }

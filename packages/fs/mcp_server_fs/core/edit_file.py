@@ -6,14 +6,20 @@ import difflib
 from collections.abc import Mapping
 from pathlib import Path
 
-from ..io_utils import atomic_write_text
-from ..matching import AmbiguousMatchError, find_unique_match
+from ..commit import (
+    Change,
+    CommitError,
+    FileChangedError,
+    commit_changes,
+    read_snapshot,
+)
 from ..path_utils import validate_path
 from ..responses import (
     build_action_summary,
     build_error_response,
     build_success_response,
 )
+from ..simulation import SimulationError, simulate_edits
 from .results import FileResult
 
 
@@ -45,36 +51,29 @@ def edit_file(
     try:
         edit_payloads = [dict(edit) for edit in edits]
         file_path = validate_path(path)
-        content = file_path.read_text(encoding="utf-8")
+        snapshot = read_snapshot(file_path)
+        content = snapshot.text()
 
-        modified_content = content
-        for index, edit in enumerate(edit_payloads):
-            old_text = edit["oldText"]
-            new_text = edit["newText"]
-            if not old_text:
-                raise ValueError(f"Empty oldText at edit index {index}")
-            try:
-                match = find_unique_match(modified_content, old_text)
-            except AmbiguousMatchError as exc:
-                return FileResult(
-                    data=build_error_response(
-                        code="AMBIGUOUS_MATCH",
-                        message="Multiple matches; include more surrounding text in oldText.",
-                        details={
-                            "path": str(file_path),
-                            "edit_index": index,
-                            **exc.details,
-                            "dry_run": dry_run,
-                        },
-                    ),
-                    metadata={"path": str(file_path), "error_code": "AMBIGUOUS_MATCH"},
-                )
-            if match is None:
-                raise ValueError(f"Could not find exact match for edit at index {index}")
-            modified_content = (
-                modified_content[: match.index]
-                + new_text
-                + modified_content[match.index + match.length :]
+        replacements = ((edit["oldText"], edit["newText"]) for edit in edit_payloads)
+        try:
+            modified_content = simulate_edits(content, replacements)
+        except SimulationError as exc:
+            if exc.reason == "empty":
+                raise ValueError(f"Empty oldText at edit index {exc.index}") from exc
+            if exc.reason == "missing":
+                raise ValueError(f"Could not find exact match for edit at index {exc.index}") from exc
+            return FileResult(
+                data=build_error_response(
+                    code="AMBIGUOUS_MATCH",
+                    message="Multiple matches; include more surrounding text in oldText.",
+                    details={
+                        "path": str(file_path),
+                        "edit_index": exc.index,
+                        **exc.details,
+                        "dry_run": dry_run,
+                    },
+                ),
+                metadata={"path": str(file_path), "error_code": "AMBIGUOUS_MATCH"},
             )
 
         diff_text = "\n".join(
@@ -86,9 +85,6 @@ def edit_file(
                 lineterm="",
             )
         )
-
-        if not dry_run:
-            atomic_write_text(file_path, modified_content)
 
         response = build_success_response(
             dry_run=dry_run,
@@ -108,12 +104,39 @@ def edit_file(
                 }
             ],
         )
+        if not dry_run:
+            response["warnings"] = commit_changes(
+                {file_path: Change(snapshot, modified_content.encode("utf-8"))}
+            )
         return FileResult(
             data=response,
             metadata={
                 "summary": build_action_summary("edit", str(path)),
                 "path": str(file_path),
             },
+        )
+    except (CommitError, FileChangedError) as exc:
+        if isinstance(exc, CommitError):
+            code = exc.code or "EDIT_FILE_ERROR"
+            details = exc.details
+        else:
+            code = "FILE_CHANGED"
+            details = {"state": "rejected"}
+        return FileResult(
+            data=build_error_response(
+                code=code,
+                message="Failed to edit file",
+                details={
+                    "path": path,
+                    "dry_run": dry_run,
+                    "reason": str(exc),
+                    "exception_type": type(exc).__name__,
+                    "edits_requested": len(edits),
+                    "include_diff": include_diff,
+                    **details,
+                },
+            ),
+            metadata={"path": path, "error_code": code},
         )
     except Exception as exc:
         response = build_error_response(
