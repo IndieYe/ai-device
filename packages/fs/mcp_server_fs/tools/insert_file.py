@@ -36,8 +36,8 @@ def insert_file(
         path: 文件路径。支持绝对路径、相对路径和 `~`。
         text: 要插入的文本。
         line: 默认 `None`。1-based 行号，在该行前插入；等于总行数+1 时表示追加到末尾。
-        before: 默认 `None`。在首次匹配到的文本前插入。
-        after: 默认 `None`。在首次匹配到的文本后插入。
+        before: 默认 `None`。在非空且唯一精确匹配的文本前插入。
+        after: 默认 `None`。在非空且唯一精确匹配的文本后插入。
         at_end: 默认 `False`。为 `True` 时直接追加到文件末尾。
         dry_run: 默认 `False`。为 `True` 时只计算结果，不落盘。
         include_diff: 默认 `False`。为 `True` 时在响应中附带 unified diff；

@@ -347,6 +347,7 @@ def create_mcp(url: str, token: str):
         include_diff: Annotated[bool, Field(strict=True)] = False,
     ) -> dict:
         """Insert at exactly one of line/before/after/at_end on the explicit device.
+        Use nonempty unique anchors; older clients may use the first match.
 
         dry_run previews without writing. Every changed remote request needs its own stable ID;
         never change ID to retry an uncertain execution. Diff may be omitted by result limits.

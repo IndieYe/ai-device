@@ -55,7 +55,7 @@ null 表示未上报或离线，不猜测版本。MCP `get_version` 查询 MCP �
 | `read_file` | `read-file` | chars/lines、offset/limit、direction、max_chars |
 | `write_file` | `write-file` | 写入可能覆盖，先核实路径与授权 |
 | `edit_file` | `edit-file` | 精确 oldText/newText，dry_run/include_diff |
-| `insert_file` | `insert-file` | line/before/after/at_end 恰好选一项 |
+| `insert_file` | `insert-file` | line/before/after/at_end 恰好选一项；锚点须非空且唯一，旧客户端可能只匹配第一处 |
 | `read_image` | `read-image` | PNG/JPEG/WebP，最大 5 MiB |
 
 MCP 使用下划线参数（如 `timeout_behavior`），CLI 使用连字符（`--timeout-behavior`）。数值边界与结构校验以当前工具 Schema、CLI 帮助和协议为准；不把终端字符串规则套到 MCP 的严格整数类型。

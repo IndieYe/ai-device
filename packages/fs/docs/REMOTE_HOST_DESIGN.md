@@ -886,7 +886,7 @@ path = path.resolve()
 
 1. `line` 为 1-based
 2. `line == total_lines + 1` 表示追加到末尾
-3. `before` / `after` 只匹配首次出现
+3. `before` / `after` 要求非空且唯一精确匹配
 4. 锚点不存在时报错
 5. 保持错误文本尽量一致
 

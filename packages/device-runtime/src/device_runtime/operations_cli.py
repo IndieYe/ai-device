@@ -125,8 +125,12 @@ def add_operations_parser(modes):
                 if command == "insert-file":
                     position = item.add_mutually_exclusive_group(required=True)
                     position.add_argument("--line", type=int)
-                    position.add_argument("--before")
-                    position.add_argument("--after")
+                    position.add_argument(
+                        "--before", help="Nonempty unique anchor (older clients may use first match)"
+                    )
+                    position.add_argument(
+                        "--after", help="Nonempty unique anchor (older clients may use first match)"
+                    )
                     position.add_argument("--at-end", action="store_true")
             elif command == "edit-file":
                 edits = item.add_mutually_exclusive_group(required=True)

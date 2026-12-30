@@ -300,7 +300,6 @@ async def test_real_stdio_extensions_and_deduplication(live_server, tmp_path):
             "run",
             "p1-stdin",
             {
-                "mode": "run",
                 "argv": [sys.executable, "-c", "import sys; print(sys.stdin.read(),end='')"],
                 "cwd": str(tmp_path),
                 "stdin": "中文输入\n",
@@ -321,6 +320,16 @@ async def test_real_stdio_extensions_and_deduplication(live_server, tmp_path):
         insert = {"path": str(file), "text": "X", "at_end": True}
         await call("insert_file", "p1-once", insert)
         await call("insert_file", "p1-once", insert)
+        assert file.read_text() == "a\nb\nX"
+        ambiguous = await call(
+            "insert_file",
+            "p1-ambiguous",
+            {"path": str(file), "text": "!", "before": "\n"},
+        )
+        assert ambiguous["state"] == "failed"
+        error = ambiguous["result"]["data"]["error"]
+        assert error["code"] == "AMBIGUOUS_MATCH"
+        assert error["details"]["match_lines"] == [1, 2]
         assert file.read_text() == "a\nb\nX"
         conflict = await session.call_tool(
             "insert_file",

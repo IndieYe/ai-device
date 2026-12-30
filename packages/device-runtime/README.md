@@ -14,6 +14,8 @@
 
 `edit_file` / `edit-file` 的唯一匹配检查由实际执行端的 FS 核心提供。新版逐条检查，遇到 `AMBIGUOUS_MATCH` 时整批不写，按候选行号补足上下文。旧客户端仍可能只改第一处；仅升级操作端不会改变远端行为。
 
+`insert_file` / `insert-file` 的 `before` 和 `after` 必须非空且唯一精确匹配；重复时返回 `AMBIGUOUS_MATCH`，不写入。旧执行端可能仍在第一处插入。
+
 MCP 拒绝未声明的工具参数；`write_file` 不支持预演，`edit_file` 和 `insert_file` 使用 `dry_run`。受信任的本机 stdio 宿主可通过请求元数据 `shell_env` 传递短时签名的 CLI 上下文，仅 `local` 命令按白名单使用；身份不作为工具参数、操作记录或远端请求字段，仍由宿主验签。未提供签名的普通本机命令不继承会话身份。
 
 ## 运行版本查询（0.2.1 起）
