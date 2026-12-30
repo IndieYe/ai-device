@@ -319,7 +319,7 @@ def create_mcp(url: str, token: str):
         dry_run: Annotated[bool, Field(strict=True)] = False,
         include_diff: Annotated[bool, Field(strict=True)] = False,
     ) -> dict:
-        """Exact replacements only on explicit device path. Remote stable ID required; never blindly retry."""
+        """Use unique oldText with surrounding context for each sequential edit. Older clients may replace the first match. Remote stable ID required; never blindly retry."""
         return await submit_and_wait(
             device_id,
             operation_id,

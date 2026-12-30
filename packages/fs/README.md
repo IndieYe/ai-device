@@ -98,6 +98,8 @@ MCP 请求被取消时，服务停止等待该请求并保持连接可用；已�
 
 所有工具固定操作服务进程所在机器的文件系统。工具的 SSH `host` 参数已删除；携带该参数的旧请求（包括 null 或空字符串）会在文件操作开始前被拒绝，不会改为本地执行。
 
+`edit_file` 按顺序在上一步结果中匹配非空 `oldText`，仅唯一匹配才替换（包含重叠位置）。多处匹配返回 `AMBIGUOUS_MATCH`，整批不写。`error.details` 提供从 0 开始的 `edit_index`、当前文本从 1 开始的候选行号 `match_lines`（同一行可重复），超过 20 处仅列前 20 处，`truncated=true`、`match_count=null`。请补足上下文后再提交。预演同样校验。
+
 `edit_file` 和 `insert_file` 默认不会返回 diff。只有显式传入 `include_diff=true` 时才会附带 diff；非必要情况下请保持关闭，以避免增加不必要的 token 消耗。
 
 权限语义说明：对已有文件执行 `write_file` / `edit_file` / `insert_file` / `apply_patch(Update/Move)` 时，会保留原文件的权限位（例如 executable bit）；新建文件时仍遵循系统默认创建权限（受 `umask` 影响）。

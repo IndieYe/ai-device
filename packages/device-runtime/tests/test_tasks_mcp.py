@@ -241,6 +241,7 @@ async def test_file_tools_return_completed_result(tool, live_server, tmp_path):
         command=sys.executable,
         args=["-m", "device_runtime.mcp_server"],
         env={
+            "HOME": str(tmp_path),
             "DEVICE_RUNTIME_API_URL": url.replace("ws://", "http://"),
             "DEVICE_RUNTIME_ADMIN_TOKEN": "test-only-admin-token-not-a-secret",
             "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
@@ -270,5 +271,21 @@ async def test_file_tools_return_completed_result(tool, live_server, tmp_path):
                 "namespace": "device",
                 "device_id": "laptop-one",
             }
+        if tool == "edit_file":
+            target.write_text("same\nsame")
+            for identity in [
+                {"device_id": "local"},
+                {"device_id": "laptop-one", "operation_id": "ambiguous-edit"},
+            ]:
+                args = {
+                    **identity,
+                    "path": str(target),
+                    "edits": [{"oldText": "same", "newText": "bad"}],
+                }
+                response = await session.call_tool(tool, args)
+                failure = json.loads(response.content[0].text)
+                assert failure["state"] == "failed"
+                assert failure["result"]["data"]["error"]["code"] == "AMBIGUOUS_MATCH"
+                assert target.read_text() == "same\nsame"
     if tool == "read_file":
         assert receipt["result"]["data"]["content"] == "first\n"

@@ -82,3 +82,61 @@ def test_edit_file_rejects_invalid_edit_shape_before_execution(
     assert result.is_error is True
     assert expected_error_field in result.content[0].text
     assert target.read_text(encoding="utf-8") == "hello"
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize(
+    ("text", "old", "lines"),
+    [
+        ("甲\n乙\n甲", "甲", [1, 3]),
+        ("aaa", "aa", [1, 1]),
+        ("a\nb\na\nb", "a\nb", [1, 3]),
+    ],
+)
+def test_ambiguous_edit_refuses_write(tmp_path, dry_run, text, old, lines):
+    target = tmp_path / "sample.txt"
+    target.write_text(text)
+    result = _call_edit_file(
+        {
+            "path": str(target),
+            "dry_run": dry_run,
+            "edits": [{"oldText": old, "newText": "changed"}],
+        }
+    )
+    data = json.loads(result.content[0].text)
+    assert target.read_text() == text
+    assert not data["success"] and not data["applied"]
+    assert data["error"]["code"] == "AMBIGUOUS_MATCH"
+    details = data["error"]["details"]
+    assert details["match_lines"] == lines and details["match_count"] == 2
+    assert details["edit_index"] == 0
+
+
+def test_unique_match_is_checked_on_each_intermediate_text(tmp_path):
+    from mcp_server_fs.core import edit_file
+
+    target = tmp_path / "sample.txt"
+    target.write_text("A\nB")
+    edits = [{"oldText": "A", "newText": "B"}, {"oldText": "B", "newText": "C"}]
+    data = edit_file(str(target), edits).data
+    assert data["error"]["details"]["edit_index"] == 1
+    assert target.read_text() == "A\nB"
+    edits[1]["oldText"] = "B\nB"
+    assert edit_file(str(target), edits).data["success"]
+    assert target.read_text() == "C"
+    assert not edit_file(str(target), [{"oldText": "", "newText": "bad"}]).data[
+        "success"
+    ]
+    assert target.read_text() == "C"
+
+
+def test_candidate_lines_are_bounded(tmp_path):
+    from mcp_server_fs.core import edit_file
+
+    target = tmp_path / "many.txt"
+    target.write_text("x\n" * 21)
+    result = edit_file(str(target), [{"oldText": "x", "newText": "y"}])
+    details = result.data["error"]["details"]
+    assert details["truncated"] and details["match_count"] is None
+    assert details["match_lines"] == list(range(1, 21))
+    assert target.read_text() == "x\n" * 21

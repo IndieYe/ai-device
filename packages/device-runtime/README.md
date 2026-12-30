@@ -12,6 +12,8 @@
 
 `apply_patch(device_id="local", patch=..., dry_run=true)` 或 `device-runtime ops apply-patch --device-id local --patch-file change.patch --dry-run` 预演，正式写入去掉预演选项。复用 FS 核心 `*** Begin Patch` / `*** End Patch` 格式，支持新增、更新、移动、删除；UTF-8 最多 4 MiB，路径相对操作端当前目录或绝对路径，不发往中心。CLI 也可 `--patch` 传文本或 `--patch-file -` 读标准输入。预演与正式调用不是同一事务。
 
+`edit_file` / `edit-file` 的唯一匹配检查由实际执行端的 FS 核心提供。新版逐条检查，遇到 `AMBIGUOUS_MATCH` 时整批不写，按候选行号补足上下文。旧客户端仍可能只改第一处；仅升级操作端不会改变远端行为。
+
 MCP 拒绝未声明的工具参数；`write_file` 不支持预演，`edit_file` 和 `insert_file` 使用 `dry_run`。受信任的本机 stdio 宿主可通过请求元数据 `shell_env` 传递短时签名的 CLI 上下文，仅 `local` 命令按白名单使用；身份不作为工具参数、操作记录或远端请求字段，仍由宿主验签。未提供签名的普通本机命令不继承会话身份。
 
 ## 运行版本查询（0.2.1 起）
