@@ -70,7 +70,7 @@ macOS 使用系统版本，架构来自客户端运行环境。采集不到的�
 
 ## 安装与升级边界
 
-Python >=3.13。Device **0.3.8** 的 `client` extra 精确依赖 `ai-device-bash==0.2.1` 和 `ai-device-fs==0.2.2`。客户端直接调用两套执行核心，**不启动独立 Bash / FS MCP 服务**；这两个旧服务已废弃。新接入只配置 `device-mcp`。
+从 **0.4.0** 起只发行 `ai-device`（Python >=3.13），只配置 `device-mcp`。文件和命令核心随同一个 wheel 安装；`client` 额外安装 psutil 和 Pillow。Pillow 暂不高于 12.2.0，以保留 Linux glibc 2.17 客户端的可用二进制包。仓库版本不等于已发布版本。
 
 | 使用场景 | 安装组合 |
 | --- | --- |
@@ -79,6 +79,9 @@ Python >=3.13。Device **0.3.8** 的 `client` extra 精确依赖 `ai-device-bash
 | 独立中心 / Python 客户端 | `ai-device[server]` / `ai-device[client]` |
 
 从 0.3.7 迁移时注意：
+
+- 新包不提供 `mcp-server-bash`、`mcp-server-fs`、`mcp_server_bash` 或 `mcp_server_fs`。直接使用旧库、服务或 Python 3.10–3.12 文件库的程序请留在原隔离环境，迁移到 Device 接口后再切换。内部模块不是兼容 API。
+- 推荐新建虚拟环境按上表安装并核对版本。原地升级不保证自动卸载旧包；不要删除其他程序仍依赖的包。保留原环境与锁文件，回退时切回完整旧环境。合包本身不改配对凭据与传输协议。
 
 - Device MCP 的 `read_file` 改为 `read_text`；CLI 仍为 `read-file`。独立脚本入口并入 `bash`，使用 `command`，而不是 `script`。
 - 不再提供专用插入操作。用 `edit_file` 替换唯一上下文，或用 `bash` 搭配独立 stdin 追加。`>>` 可能创建不存在的文件，没有编辑预演或唯一匹配保护。
@@ -156,7 +159,7 @@ device-runtime client --server-url wss://device.example/device-runtime \
 
 ## 中心操作 CLI（可选）
 
-安装准确 Device wheel 的 `ops` extra 后使用 `device-runtime ops`；仅增加 httpx，不要求 MCP SDK，也不安装设备端 Bash/FS 核心。已安装 `mcp` extra 的环境也具备该依赖。远端调用复用 `DeviceAPI` 与 `Operation` 协议访问中心，不经过 MCP、不自动重试。本机直连另需 `client` extra，见上文。源码变更不会自动升级现有安装。
+安装准确 Device wheel 的 `ops` extra 后使用 `device-runtime ops`；仅增加 httpx，不要求 MCP SDK，也不要求客户端执行依赖。已安装 `mcp` extra 的环境也具备该依赖。远端调用复用 `DeviceAPI` 与 `Operation` 协议访问中心，不经过 MCP、不自动重试。本机直连另需 `client` extra，见上文。源码变更不会自动升级现有安装。
 
 连接参数位于操作子命令之前：`device-runtime ops [--server-url URL] [--token-env ENV_NAME] <command>`。URL 默认读取 `DEVICE_RUNTIME_API_URL`，管理员凭证默认读取 `DEVICE_RUNTIME_ADMIN_TOKEN`；只接受 Token 环境变量名称，不接受明文 Token 参数。远程中心必须 HTTPS；HTTP 仅限 loopback，不跟随重定向或使用环境代理。
 

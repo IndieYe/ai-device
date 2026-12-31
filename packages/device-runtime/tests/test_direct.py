@@ -359,3 +359,28 @@ async def test_bash_preflight_and_large_source(tmp_path, monkeypatch):
         "#" + "x" * 300000 + '\nprintf "%s" "$0" | grep -q script.sh && printf done'
     )
     assert data["exit_code"] == 0 and data["output"] == "done"
+
+
+@pytest.mark.parametrize("missing", ["psutil", "PIL"])
+async def test_local_requires_client_before_start_or_write(tmp_path, monkeypatch, missing):
+    from device_runtime import command_executor, direct
+    from device_runtime.executor import LocalExecutor
+
+    # Both internal modules ship even in remote-only wheels. Legacy top-level
+    # modules, if present, cannot substitute for the client dependencies.
+    monkeypatch.setattr(command_executor, "find_spec", lambda name: name != missing)
+    monkeypatch.setattr(direct, "_submit", lambda *args: pytest.fail("command started"))
+    target = tmp_path / "not-written"
+    op = make_operation("local", None, "fs.write_file", {"path": str(target), "content": "x"})
+    with pytest.raises(ImportError, match=r"ai-device\[client\]"):
+        await execute_local(op)
+    command = make_operation("local", None, "bash.execute", {"mode": "script", "script": "true"})
+    with pytest.raises(ImportError, match=r"ai-device\[client\]"):
+        await execute_local(command)
+    with pytest.raises(ImportError, match=r"ai-device\[client\]"):
+        await direct.local_patch(
+            "local", f"*** Begin Patch\n*** Add File: {target}\n+x\n*** End Patch", False
+        )
+    with pytest.raises(ImportError, match=r"ai-device\[client\]"):
+        LocalExecutor(tmp_path, "test")
+    assert not target.exists()

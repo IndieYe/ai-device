@@ -12,45 +12,39 @@ from pathlib import Path
 from verify_delivery import check_mcp_tools
 
 ROOT = Path(__file__).resolve().parents[1]
-PROJECTS = {"ai-device", "ai-device-bash", "ai-device-fs"}
+PROJECTS = {"ai-device"}
 
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def validate_candidate(root):
+def candidate_files(root):
     import ast
     import tomllib
 
-    expected = set()
-    for package in ("bash", "fs", "device-runtime"):
-        project = tomllib.loads(
-            (root / "packages" / package / "pyproject.toml").read_text()
-        )["project"]
-        name = project["name"].replace("-", "_")
-        version = project.get("version")
-        if version is None:
-            tree = ast.parse(
-                (
-                    root / "packages/device-runtime/src/device_runtime/__init__.py"
-                ).read_text()
-            )
-            version = next(
-                ast.literal_eval(n.value)
-                for n in tree.body
-                if isinstance(n, ast.Assign)
-                and any(
-                    isinstance(t, ast.Name) and t.id == "__version__" for t in n.targets
-                )
-            )
-        expected.update(
-            (f"{name}-{version}.tar.gz", f"{name}-{version}-py3-none-any.whl")
-        )
-    actual = {p.name for p in (root / "dist").iterdir() if p.suffix in (".whl", ".gz")}
-    if actual != expected:
-        raise ValueError("candidate requires exactly three sdist/wheel pairs")
-    hashes = {name: digest(root / "dist" / name) for name in expected}
+    package = root / "packages/device-runtime"
+    project = tomllib.loads((package / "pyproject.toml").read_text())["project"]
+    if project["name"] != "ai-device" or project.get("dynamic") != ["version"]:
+        raise ValueError("expected ai-device with dynamic version")
+    tree = ast.parse((package / "src/device_runtime/__init__.py").read_text())
+    (version,) = [
+        ast.literal_eval(n.value)
+        for n in tree.body
+        if isinstance(n, ast.Assign)
+        and any(isinstance(t, ast.Name) and t.id == "__version__" for t in n.targets)
+    ]
+    expected = {f"ai_device-{version}.tar.gz", f"ai_device-{version}-py3-none-any.whl"}
+    files = [p for p in (root / "dist").iterdir() if p.name != ".gitignore"]
+    if {p.name for p in files} != expected or any(
+        not p.is_file() or p.is_symlink() for p in files
+    ):
+        raise ValueError("candidate requires exactly one ai-device sdist/wheel pair")
+    return {p.name: digest(p) for p in sorted(files)}
+
+
+def validate_candidate(root):
+    hashes = candidate_files(root)
     delivery = json.loads((root / "artifacts/delivery-verification.json").read_text())
     artifact = json.loads((root / "artifacts/artifact-verification.json").read_text())
     if delivery["artifacts"] != hashes:
@@ -154,14 +148,7 @@ def main():
                 entries = [n for n in wheel.namelist() if n.endswith(".py")]
                 matching = []
                 for entry in entries:
-                    candidates = [
-                        p
-                        for p in (ROOT / "packages").rglob(Path(entry).name)
-                        if p.as_posix().endswith("/" + entry)
-                        and "__pycache__" not in p.parts
-                    ]
-                    assert len(candidates) == 1, (entry, candidates)
-                    source = candidates[0]
+                    source = ROOT / "packages/device-runtime/src" / entry
                     assert source.read_bytes() == wheel.read(entry), entry
                     matching.append(
                         {
@@ -187,7 +174,7 @@ def main():
         "source_commit_before_evidence": subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
         ).strip(),
-        "identity_note": "Source file hashes, lock and artifact hashes define this candidate; commit predates evidence and may have working-tree changes. Device build_id excludes Bash/FS.",
+        "identity_note": "Source file hashes, lock and artifact hashes define this candidate; commit predates evidence and may have working-tree changes. Device build_id includes both bundled execution cores.",
         "python": sys.version,
         "platform": platform.platform(),
         "uv_lock_sha256": digest(ROOT / "uv.lock"),
@@ -208,7 +195,6 @@ def main():
     for name in [
         "delivery-verification.json",
         "artifact-verification.json",
-        "collection-comparison.json",
     ]:
         pending[evidence / name] = (ROOT / "artifacts" / name).read_text()
     validate_candidate(ROOT)

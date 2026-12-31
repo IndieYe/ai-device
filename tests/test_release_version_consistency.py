@@ -1,13 +1,4 @@
-"""Offline checks that one release carries a single, fully declared version set.
-
-These guards exist because the version is declared in four coupled places and
-`bundle.build_bundle` only validates the *format* of ``release_version``: it
-never compares it with the versions recorded inside the component wheels. A
-release that bumps one place and forgets another therefore still passes
-delivery verification while recording a stale version in the bundle manifest.
-
-Nothing here builds, uploads or contacts a registry.
-"""
+"""Offline checks for one version source, one distribution and isolated extras."""
 
 import re
 import tomllib
@@ -19,17 +10,8 @@ from packaging.version import Version
 
 ROOT = Path(__file__).resolve().parents[1]
 
-BASH = ROOT / "packages/bash/pyproject.toml"
-FS = ROOT / "packages/fs/pyproject.toml"
 DEVICE = ROOT / "packages/device-runtime/pyproject.toml"
 DEVICE_INIT = ROOT / "packages/device-runtime/src/device_runtime/__init__.py"
-
-# The two client-side distributions pinned by the device package, and the
-# pyproject that owns each of them.
-PINNED = {
-    "ai-device-bash": BASH,
-    "ai-device-fs": FS,
-}
 
 
 def _project(path):
@@ -50,8 +32,6 @@ def device_version():
 
 
 def test_declared_versions_are_pep440():
-    for path in (BASH, FS):
-        Version(_project(path)["version"])
     Version(device_version())
     assert _project(DEVICE)["dynamic"] == ["version"], (
         "ai-device must keep hatch dynamic versioning as the single source"
@@ -60,43 +40,41 @@ def test_declared_versions_are_pep440():
 
 def test_device_version_matches_hatch_source():
     """The hatch reader and this test must agree on where the version lives."""
-    hatch = tomllib.loads(DEVICE.read_text(encoding="utf-8"))["tool"]["hatch"]["version"]
+    hatch = tomllib.loads(DEVICE.read_text(encoding="utf-8"))["tool"]["hatch"][
+        "version"
+    ]
     assert hatch["path"] == "src/device_runtime/__init__.py"
 
 
-def test_client_pins_match_sibling_versions():
-    """`ai-device[client]` must pin exactly the sibling versions we release.
-
-    A stale pin would install a previously published pair alongside a new
-    device release, so this is the check that keeps the three packages moving
-    together.
-    """
-    extras = _project(DEVICE)["optional-dependencies"]
-    requirements = {
-        canonicalize_name(requirement.name): requirement
-        for requirement in map(Requirement, extras["client"])
+def test_one_workspace_member_and_no_retired_dependencies():
+    project = _project(DEVICE)
+    assert project["name"] == "ai-device"
+    assert set(project["scripts"]) == {"device-runtime", "device-mcp"}
+    workspace = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["uv"][
+        "workspace"
+    ]
+    assert workspace["members"] == ["packages/device-runtime"]
+    locked = tomllib.loads((ROOT / "uv.lock").read_text())["package"]
+    assert {p["name"] for p in locked if p["name"].startswith("ai-device")} == {
+        "ai-device"
     }
-    assert set(requirements) == set(PINNED), (
-        "the client extra must pin exactly ai-device-bash and ai-device-fs"
-    )
-    for name, path in PINNED.items():
-        requirement = requirements[name]
-        assert requirement.url is None and requirement.marker is None
-        (specifier,) = requirement.specifier
-        assert specifier.operator in ("==", "==="), (
-            f"{name} must be pinned with ==, not {specifier.operator}"
-        )
-        assert no_wildcard(specifier.version), (
-            f"{name} must pin one exact version, not {specifier.version}"
-        )
-        assert specifier.version.lstrip("=") == _project(path)["version"], (
-            f"{name} pins {specifier.version} but {path.name} declares "
-            f"{_project(path)['version']}"
-        )
-
-
-def no_wildcard(version):
-    return "*" not in version
+    extras = project["optional-dependencies"]
+    assert set(extras) == {"client", "mcp", "server", "ops"}
+    for role, items in {"base": project["dependencies"], **extras}.items():
+        deps = {canonicalize_name(r.name): r for r in map(Requirement, items)}
+        assert not {"ai-device-bash", "ai-device-fs", "fastmcp"}.intersection(deps)
+        if role == "client":
+            assert set(deps) == {"pillow", "psutil"}
+            assert (
+                "12.2.0" in deps["pillow"].specifier
+                and "12.3.0" not in deps["pillow"].specifier
+            )
+            assert (
+                "7.0.0" in deps["psutil"].specifier
+                and "6.0.0" not in deps["psutil"].specifier
+            )
+        else:
+            assert not {"pillow", "psutil"}.intersection(deps)
 
 
 def test_release_scripts_do_not_hardcode_the_device_version():

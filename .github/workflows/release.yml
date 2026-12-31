@@ -6,12 +6,6 @@ on:
         description: 'Exact reviewed 40-character commit on main'
         required: true
         type: string
-      scope:
-        description: 'Packages to publish (fs-device verifies and reuses the public Bash files)'
-        type: choice
-        required: true
-        default: fs-device
-        options: [fs-device, all]
       publish:
         description: 'Upload to PyPI (requires separate authorization and environment approval)'
         default: false
@@ -50,27 +44,15 @@ jobs:
       - name: Source and release tool tests
         run: |
           set -e
-          for package in bash fs device-runtime; do
-            (cd packages/$package && ../../.venv/bin/python -m pytest -q --basetemp=/tmp/pt/$package)
-          done
-          uv run --no-sync python -m pytest tests/test_release_version_consistency.py tests/test_stage_c_tools.py tests/test_release_artifacts.py -q --basetemp=/tmp/pt/tools
-          uv run --no-sync --with pyyaml python -m pytest tests/test_release_workflow.py -q --basetemp=/tmp/pt/workflow
-      - run: uv build --all-packages
+          (cd packages/device-runtime && ../../.venv/bin/python -m pytest -q --basetemp=/tmp/pt/device-runtime)
+          uv run --no-sync python -m pytest tests/test_release_version_consistency.py tests/test_stage_c_tools.py tests/test_client_install.py tests/test_release_artifacts.py -q --basetemp=/tmp/pt/tools
+          uv run --no-sync --with pyyaml python -m pytest tests/test_release_workflow.py tests/test_recover_release.py -q --basetemp=/tmp/pt/workflow
+      - run: uv build --package ai-device
       - run: uv run --isolated --no-project --with twine python -m twine check dist/*
-      - run: uv run --no-sync python scripts/verify_artifacts.py --fs-python 3.10
+      - run: uv run --no-sync python scripts/verify_artifacts.py
       - run: uv run --no-sync python scripts/verify_delivery.py
       - run: uv run --no-sync python scripts/release_artifacts.py stage
-      - name: Verify release scope and public prerequisites
-        env:
-          SCOPE: ${{ inputs.scope }}
-        run: |
-          case "$SCOPE" in
-            fs-device) first=fs ;;
-            all) first=bash ;;
-            *) exit 1 ;;
-          esac
-          uv run --no-sync python scripts/release_artifacts.py preflight --group "$first"
-          echo "Release scope: $SCOPE (first upload: $first)" >> "$GITHUB_STEP_SUMMARY"
+      - run: uv run --no-sync python scripts/release_artifacts.py preflight --group device
       - name: Record source and review evidence
         run: |
           git rev-parse HEAD > release/source-commit.txt
@@ -82,80 +64,9 @@ jobs:
           path: release/
           if-no-files-found: error
           retention-days: 14
-  publish-bash:
-    if: inputs.publish && inputs.scope == 'all'
-    needs: prepare
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    environment:
-      name: pypi
-      url: https://pypi.org/p/ai-device-bash
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-      - uses: actions/download-artifact@v4
-        with:
-          name: pypi-release-${{ github.sha }}
-          path: release/
-      - name: Verify immutable candidate before upload
-        run: |
-          test "$(cat release/source-commit.txt)" = "$GITHUB_SHA"
-          python scripts/release_artifacts.py preflight --group bash
-      - name: Publish bash (no automatic retry or skip-existing)
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          packages-dir: release/bash/
-      - name: Verify public metadata and downloaded bytes
-        run: python scripts/release_artifacts.py public --group bash
-  publish-fs:
-    # Only the two-package path expects a skipped dependency. Never bypass a failed upload.
-    if: >-
-      ${{ !cancelled() && inputs.publish && needs.prepare.result == 'success' &&
-          ((inputs.scope == 'fs-device' && needs.publish-bash.result == 'skipped') ||
-           (inputs.scope == 'all' && needs.publish-bash.result == 'success')) }}
-    needs: [prepare, publish-bash]
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    environment:
-      name: pypi-fs
-      url: https://pypi.org/p/ai-device-fs
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-      - uses: actions/download-artifact@v4
-        with:
-          name: pypi-release-${{ github.sha }}
-          path: release/
-      - name: Verify immutable candidate before upload
-        run: |
-          test "$(cat release/source-commit.txt)" = "$GITHUB_SHA"
-          python scripts/release_artifacts.py preflight --group fs
-      - name: Publish fs (no automatic retry or skip-existing)
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          packages-dir: release/fs/
-      - name: Verify public metadata and downloaded bytes
-        run: python scripts/release_artifacts.py public --group fs
   publish-device:
-    # Bash can be a skipped ancestor, but FS must have passed public verification.
-    if: >-
-      ${{ !cancelled() && inputs.publish && needs.prepare.result == 'success' &&
-          needs.publish-fs.result == 'success' }}
-    needs: [prepare, publish-fs]
+    if: inputs.publish && needs.prepare.result == 'success'
+    needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:

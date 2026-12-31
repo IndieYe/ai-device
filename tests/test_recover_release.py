@@ -193,7 +193,9 @@ def test_recovery_workflow_contract():
                 s for s in steps if "preflight --phase" in s.get("run", "")
             )
             public = next(
-                s for s in steps if "release_artifacts.py public" in s.get("run", "")
+                s
+                for s in steps
+                if f"recover_release.py public --phase {phase}" in s.get("run", "")
             )
             assert (
                 steps.index(preflight) < steps.index(uploads[0]) < steps.index(public)
@@ -201,3 +203,50 @@ def test_recovery_workflow_contract():
     assert (
         "test_recover_release.py" in (root / ".github/workflows/test.yml").read_text()
     )
+
+
+@pytest.mark.parametrize("group", ["fs", "device"])
+def test_only_fixed_recovery_can_verify_historical_public_files(
+    original, monkeypatch, group
+):
+    with pytest.raises(ValueError, match="group set mismatch"):
+        recovery.release_artifacts.check_files(original)
+    rows = []
+    for name, digest in recovery.FILES.items():
+        if name.startswith(group + "/"):
+            (original / (name + ".publish.attestation")).write_text("proof")
+            rows.append(
+                {
+                    "filename": Path(name).name,
+                    "digests": {"sha256": digest},
+                    "yanked": False,
+                    "url": "https://files.pythonhosted.org/" + name,
+                }
+            )
+
+    def response(url, **kwargs):
+        if url.startswith("https://pypi.org/"):
+            assert f"/pypi/{recovery.FROZEN_GROUPS[group]}/" in url
+            return io.BytesIO(json.dumps({"urls": rows}).encode())
+        return io.BytesIO(url.split(".org/")[1].encode())
+
+    monkeypatch.setattr(recovery.urllib.request, "urlopen", response)
+    monkeypatch.setenv("GITHUB_SHA", "a" * 40)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "recover_release.py",
+            "public",
+            "--phase",
+            group,
+            "--directory",
+            str(original),
+            "--expected-commit",
+            "a" * 40,
+        ],
+    )
+    recovery.main()
+    (original / "source-commit.txt").write_text("b" * 40)
+    with pytest.raises(ValueError, match="source commit"):
+        recovery.main()

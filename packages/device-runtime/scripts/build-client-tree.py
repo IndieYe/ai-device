@@ -36,6 +36,13 @@ def verify(path, record):
         raise ValueError(f"locked input mismatch: {path.name}")
 
 
+def application_wheel(wheels):
+    files = list(wheels.glob("*.whl"))
+    if len(files) != 1 or not files[0].match("ai_device-*-py3-none-any.whl"):
+        raise ValueError("expected exactly one ai-device application wheel")
+    return files[0]
+
+
 def verify_installed_wheels(wheels, site_packages):
     records = []
     for wheel in sorted(wheels.glob("*.whl")):
@@ -309,6 +316,7 @@ def build(inputs, locks, output):
     verify(inputs / "uv.whl", tools)
     for item in dependencies["wheels"]:
         verify(inputs / "dependencies" / item["path"], item)
+    wheel = application_wheel(inputs / "wheels")
     output.mkdir(parents=True, exist_ok=False)
     with tarfile.open(inputs / "python.tar.gz") as archive:
         archive.extractall(output, filter="data")
@@ -337,10 +345,8 @@ def build(inputs, locks, output):
                 str(python),
                 "--no-index",
                 "--find-links",
-                str(inputs / "wheels"),
-                "--find-links",
                 str(inputs / "dependencies"),
-                "ai-device[client]",
+                f"{wheel}[client]",
             ],
             env=env,
             check=True,
@@ -355,7 +361,7 @@ def build(inputs, locks, output):
                     "from device_runtime.executor import LocalExecutor; "
                     "from device_runtime.client_cli import main; "
                     "import device_runtime.client_package, device_runtime.client_register_cli; "
-                    "import mcp_server_bash.core, mcp_server_fs.core"
+                    "import device_runtime._bash.core, device_runtime._fs.core, psutil"
                 ),
             ],
             env=env,

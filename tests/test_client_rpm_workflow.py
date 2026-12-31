@@ -53,7 +53,7 @@ def test_builds_on_amd64_for_the_linux_layout(workflow):
     # arm64, so the runner choice is part of the contract, not a preference.
     runs = [s.get("run", "") for s in build["steps"]]
     assert any("stage-client-inputs.py" in r for r in runs)
-    assert any("--all-packages --wheel" in r for r in runs)
+    assert any("--package ai-device --wheel" in r for r in runs)
     assert any("build-client-tree.py" in r for r in runs)
     assert any("build-client-rpm.py" in r for r in runs)
 

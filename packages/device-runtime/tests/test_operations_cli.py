@@ -471,7 +471,7 @@ except SystemExit as exc:
     assert exc.code == 0
 assert not any(name == 'mcp' or name.startswith('mcp.') for name in sys.modules)
 assert 'device_runtime.executor' not in sys.modules
-assert not any(name.startswith(('mcp_server_bash', 'mcp_server_fs')) for name in sys.modules)
+assert not any(name.startswith(('device_runtime._bash', 'device_runtime._fs')) for name in sys.modules)
 """
     process = subprocess.run(
         [sys.executable, "-c", script], check=False, capture_output=True, text=True, timeout=10

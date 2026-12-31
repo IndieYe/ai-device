@@ -1,4 +1,4 @@
-"""Use paired stage-one local cores only; never resolve a server-host path."""
+"""Use the bundled local cores; never resolve a server-host path."""
 
 import base64
 import sys
@@ -18,19 +18,8 @@ class LocalExecutor(CommandExecutor):
         if sys.platform not in ("darwin", "linux"):
             raise RuntimeError("only macOS/Linux clients are supported")
         super().__init__(state_dir)
-        try:
-            from mcp_server_fs.core import (
-                ImageReadError,
-                edit_file,
-                read_file,
-                read_image,
-                write_file,
-            )
-        except ImportError:
-            raise RuntimeError(
-                "install the paired Bash/FS core builds; published 0.1.0 alone "
-                "does not prove that the core API exists"
-            ) from None
+        from ._fs.core import ImageReadError, edit_file, read_file, read_image, write_file
+
         self._image_error = ImageReadError
         self._read_image = read_image
         self.files = {

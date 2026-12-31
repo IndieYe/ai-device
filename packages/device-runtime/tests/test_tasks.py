@@ -335,7 +335,7 @@ async def test_monitor_failure_does_not_release_owned_execution_capacity(tmp_pat
 async def test_device_disk_failure_is_unknown_with_output_not_permanently_running(
     tmp_path, monkeypatch
 ):
-    from mcp_server_bash import output_capture as capture
+    from device_runtime._bash import output_capture as capture
 
     original = capture._persist_output
 

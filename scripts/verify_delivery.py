@@ -19,8 +19,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 ROLE_EXTRAS = {
-    "ops": ("ops", None),
-    "client": ("client", "from device_runtime.executor import LocalExecutor"),
+    "ops": ("ops", "from device_runtime.operations_cli import main"),
+    "client": (
+        "client",
+        "import device_runtime._fs.core, device_runtime._bash.core, psutil",
+    ),
     "center": ("server", "from device_runtime.server import create_app"),
     "mcp": ("mcp", "from device_runtime.mcp_server import create_mcp"),
 }
@@ -92,7 +95,7 @@ def execute(argv, cwd, env, timeout=180):
     return stdout
 
 
-def _install_role(work, wheel, dist_dir, role, env):
+def _install_role(work, wheel, role, env):
     extra, import_check = ROLE_EXTRAS[role]
     venv = work / f"venv-{role}"
     execute(["uv", "venv", "--python", "3.13", str(venv)], work, env)
@@ -104,8 +107,6 @@ def _install_role(work, wheel, dist_dir, role, env):
             "install",
             "--python",
             str(python),
-            "--find-links",
-            str(dist_dir),
             f"{wheel}[{extra}]",
         ],
         work,
@@ -114,13 +115,21 @@ def _install_role(work, wheel, dist_dir, role, env):
     snippet = "import importlib.metadata as m,json; "
     if import_check:
         snippet += import_check + "; "
-    snippet += "print(json.dumps({d.metadata['Name']:d.version for d in m.distributions()}))"
+    snippet += (
+        "print(json.dumps({d.metadata['Name']:d.version for d in m.distributions()}))"
+    )
     installed = json.loads(execute([str(python), "-I", "-c", snippet], work, env))
-    if role == "ops":
-        assert not ({"ai-device-bash", "ai-device-fs", "fastapi", "mcp"} & installed.keys())
-    else:
-        assert ("ai-device-bash" in installed) == (role == "client")
-        assert ("ai-device-fs" in installed) == (role == "client")
+    names = {name.lower().replace("_", "-") for name in installed}
+    if {"ai-device-bash", "ai-device-fs", "fastmcp"} & names:
+        raise ValueError(f"{role} installed a retired package")
+    for dependency, owner in (
+        ("psutil", "client"),
+        ("pillow", "client"),
+        ("fastapi", "center"),
+        ("mcp", "mcp"),
+    ):
+        if (dependency in names) != (role == owner):
+            raise ValueError(f"unexpected {dependency} dependency for {role}")
     return venv, installed
 
 
@@ -131,14 +140,14 @@ def main():
         if not k.startswith(("DEVICE_", "MCP_", "PYTHONPATH", "VIRTUAL_ENV"))
     }
     dist_dir = ROOT / "dist"
-    wheel = next(dist_dir.glob("ai_device-*.whl"))
+    (wheel,) = dist_dir.glob("ai_device-*.whl")
     with tempfile.TemporaryDirectory(prefix="ai-device-delivery-") as tmp:
         work = Path(tmp)
         commit = execute(["git", "rev-parse", "HEAD"], ROOT, env).strip()
         report = {"minimal_roles": {}, "lifecycle": {}}
         venvs = {}
         for role in ROLE_EXTRAS:
-            venv, installed = _install_role(work, wheel, dist_dir, role, env)
+            venv, installed = _install_role(work, wheel, role, env)
             venvs[role] = venv
             report["minimal_roles"][role] = installed
 
@@ -151,7 +160,9 @@ def main():
         center_env = {
             **env,
             "DEVICE_RUNTIME_ADMIN_TOKEN": admin_token,
-            "DEVICE_RUNTIME_DEVICE_TOKENS": json.dumps({"acceptance-only": device_token}),
+            "DEVICE_RUNTIME_DEVICE_TOKENS": json.dumps(
+                {"acceptance-only": device_token}
+            ),
         }
         center_state = work / "state-center"
         client_state = work / "state-client"
@@ -247,7 +258,9 @@ asyncio.run(main())
                     "DEVICE_RUNTIME_API_URL": f"http://127.0.0.1:{port}",
                     "DEVICE_RUNTIME_ADMIN_TOKEN": admin_token,
                 }
-                output = execute([str(mcp_python), "-I", str(probe), str(mcp_bin)], work, mcp_env)
+                output = execute(
+                    [str(mcp_python), "-I", str(probe), str(mcp_bin)], work, mcp_env
+                )
                 names = json.loads(output)
                 check_mcp_tools(names)
                 report["mcp_tools"] = sorted(names)

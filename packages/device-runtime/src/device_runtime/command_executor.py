@@ -1,25 +1,28 @@
 """Bash execution shared by the device client and lightweight local owner."""
 
 import asyncio
+from importlib.util import find_spec
 from pathlib import Path
+
+
+def require_client():
+    # The cores ship in every role; only the client extra installs their dependencies.
+    if not all(find_spec(name) for name in ("psutil", "PIL")):
+        raise ImportError("local execution requires ai-device[client]")
 
 
 class CommandExecutor:
     def __init__(self, state_dir: Path):
-        try:
-            from mcp_server_bash.artifacts import cleanup_artifacts
-            from mcp_server_bash.core import (
-                ExecutionRequest,
-                ExecutionRuntime,
-                ExecutionTarget,
-                create_script_artifacts,
-                create_stdin_artifact,
-            )
-        except ImportError:
-            raise RuntimeError(
-                "install the paired Bash/FS core builds; published 0.1.0 alone "
-                "does not prove that the core API exists"
-            ) from None
+        require_client()
+        from ._bash.artifacts import cleanup_artifacts
+        from ._bash.core import (
+            ExecutionRequest,
+            ExecutionRuntime,
+            ExecutionTarget,
+            create_script_artifacts,
+            create_stdin_artifact,
+        )
+
         self._create_script = create_script_artifacts
         self._create_stdin = create_stdin_artifact
         self._cleanup_artifacts = cleanup_artifacts

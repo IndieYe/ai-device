@@ -10,7 +10,10 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from release_artifacts import check_files, check_public
+import release_artifacts
+
+# Only this frozen recovery knows about the two historical sibling distributions.
+FROZEN_GROUPS = {"bash": "ai-device-bash", "fs": "ai-device-fs", "device": "ai-device"}
 
 SOURCE = "718385bc9d3514a700a6e5f042c813d4e37704dc"
 RUN_ID = 39883225536
@@ -30,10 +33,19 @@ REPORTS = {
 }
 
 
-def validate(target):
+def check_public(target, group):
+    release_artifacts.check_public(target, group, groups=FROZEN_GROUPS)
+
+
+def validate(target, *, attestations_for=None):
     if (target / "source-commit.txt").read_text().strip() != SOURCE:
         raise ValueError("candidate source commit mismatch")
-    if check_files(target) != FILES:
+    if (
+        release_artifacts.check_files(
+            target, groups=FROZEN_GROUPS, attestations_for=attestations_for
+        )
+        != FILES
+    ):
         raise ValueError("candidate manifest differs from frozen release")
     for name, digest in REPORTS.items():
         if hashlib.sha256((target / name).read_bytes()).hexdigest() != digest:
@@ -91,7 +103,9 @@ def preflight(target, phase):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["extract", "validate", "preflight"])
+    parser.add_argument(
+        "action", choices=["extract", "validate", "preflight", "public"]
+    )
     parser.add_argument("--archive", type=Path, default=Path("candidate.zip"))
     parser.add_argument("--directory", type=Path, default=Path("release"))
     parser.add_argument(
@@ -108,6 +122,11 @@ def main():
         raise ValueError("recovery workflow commit mismatch")
     if args.action == "extract":
         extract(args.archive, args.directory)
+    elif args.action == "public":
+        if args.phase not in {"fs", "device"}:
+            parser.error("public needs a recovery upload phase")
+        validate(args.directory, attestations_for=args.phase)
+        check_public(args.directory, args.phase)
     elif args.action == "validate":
         validate(args.directory)
     else:

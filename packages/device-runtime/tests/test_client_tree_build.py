@@ -12,6 +12,18 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 
+def test_only_one_device_wheel_can_enter_the_native_tree(tmp_path):
+    wheel = tmp_path / "ai_device-1.2.3-py3-none-any.whl"
+    wheel.touch()
+    assert module.application_wheel(tmp_path) == wheel
+    (tmp_path / "ai_device_fs-0.2.1-py3-none-any.whl").touch()
+    with pytest.raises(ValueError, match="exactly one"):
+        module.application_wheel(tmp_path)
+    wheel.unlink()
+    with pytest.raises(ValueError, match="exactly one"):
+        module.application_wheel(tmp_path)
+
+
 def test_exact_application_source_verification(tmp_path):
     wheels = tmp_path / "wheels"
     wheels.mkdir()

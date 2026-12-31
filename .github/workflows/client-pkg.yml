@@ -217,10 +217,10 @@ jobs:
           uv run --no-sync python packages/device-runtime/scripts/stage-client-inputs.py \
             --locks packages/device-runtime/native \
             --output "$RUNNER_TEMP/inputs" | tee "$RUNNER_TEMP/inputs.json"
-      - name: Build the three application wheels
+      - name: Build the ai-device application wheel
         run: |
           set -euo pipefail
-          uv build --all-packages --wheel --out-dir "$RUNNER_TEMP/inputs/wheels"
+          uv build --package ai-device --wheel --out-dir "$RUNNER_TEMP/inputs/wheels"
           ls -l "$RUNNER_TEMP/inputs/wheels"
       - name: Assemble the client tree
         run: |

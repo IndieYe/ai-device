@@ -85,7 +85,9 @@ jobs:
         with:
           packages-dir: release/fs/
       - name: Verify public metadata and downloaded bytes
-        run: python scripts/release_artifacts.py public --group fs
+        env:
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+        run: python scripts/recover_release.py public --phase fs --expected-commit "$EXPECTED_COMMIT"
       - uses: astral-sh/setup-uv@v6
         with:
           version: '0.10.9'
@@ -134,7 +136,9 @@ jobs:
         with:
           packages-dir: release/device/
       - name: Verify public metadata and downloaded bytes
-        run: python scripts/release_artifacts.py public --group device
+        env:
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+        run: python scripts/recover_release.py public --phase device --expected-commit "$EXPECTED_COMMIT"
       - uses: astral-sh/setup-uv@v6
         with:
           version: '0.10.9'

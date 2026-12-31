@@ -29,16 +29,14 @@ jobs:
             mkdir -p /tmp/pt
           fi
       - run: uv run --no-sync ruff check scripts/verify_artifacts.py scripts/verify_delivery.py scripts/capture_evidence.py
-      - name: Package tests (separate pytest configurations)
+      - name: Device tests including bundled command and file cores
         shell: bash
         run: |
-          for package in bash fs device-runtime; do
-            (cd packages/$package && ../../.venv/bin/python -m pytest -q --basetemp=/tmp/pt/$package) || exit $?
-          done
-      - run: uv run --no-sync python -m pytest tests/test_stage_c_tools.py -q --basetemp=/tmp/pt/tools
+          (cd packages/device-runtime && ../../.venv/bin/python -m pytest -q --basetemp=/tmp/pt/device-runtime)
+      - run: uv run --no-sync python -m pytest tests/test_release_version_consistency.py tests/test_stage_c_tools.py tests/test_client_install.py -q --basetemp=/tmp/pt/tools
       - run: uv run --no-sync --with pyyaml python -m pytest tests/test_release_artifacts.py tests/test_release_workflow.py tests/test_client_deb_workflow.py tests/test_client_rpm_workflow.py tests/test_client_pkg_workflow.py tests/test_recover_release.py -q --basetemp=/tmp/pt/release
-      - run: uv build --all-packages
-      - run: uv run --no-sync python scripts/verify_artifacts.py --fs-python 3.10
+      - run: uv build --package ai-device
+      - run: uv run --no-sync python scripts/verify_artifacts.py
       - name: macOS real delivery lifecycle
         if: runner.os == 'macOS'
         run: uv run --no-sync python scripts/verify_delivery.py

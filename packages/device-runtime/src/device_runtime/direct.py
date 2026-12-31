@@ -104,7 +104,10 @@ def _command_env(shell_env, token_env):
 async def local_patch(device_id, patch, dry_run):
     if device_id != "local" or type(dry_run) is not bool or len(patch.encode()) > 4 * 1024**2:
         raise ValueError("invalid local patch")
-    from mcp_server_fs.core import apply_patch
+    from .command_executor import require_client
+
+    require_client()
+    from ._fs.core import apply_patch
 
     data = (await asyncio.to_thread(apply_patch, patch, dry_run=dry_run)).data
     return _receipt(
@@ -115,10 +118,9 @@ async def local_patch(device_id, patch, dry_run):
 async def execute_local(op, *, token_env=None, shell_env=None):
     if op.device_id != "local":
         raise ValueError("explicit local device required")
-    from importlib.util import find_spec
+    from .command_executor import require_client
 
-    if not all(find_spec(name) for name in ("mcp_server_bash", "mcp_server_fs")):
-        raise ImportError("local requires the client extra")
+    require_client()
     if op.action != "bash.execute":
         from .executor import LocalExecutor
 

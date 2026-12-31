@@ -51,15 +51,15 @@ jobs:
         with:
           version: '0.10.9'
       - name: Stage locked inputs from public sources
-        # Only the repository's own wheels are missing from this stage; step 4
+        # Only the repository's own wheel is missing from this stage; step 4
         # builds them from the checked-out source.
         run: |
           uv run --no-sync python packages/device-runtime/scripts/stage-client-inputs.py \
             --locks packages/device-runtime/native \
             --output "$RUNNER_TEMP/inputs" | tee "$RUNNER_TEMP/inputs.json"
-      - name: Build the three application wheels
+      - name: Build the ai-device application wheel
         run: |
-          uv build --all-packages --wheel --out-dir "$RUNNER_TEMP/inputs/wheels"
+          uv build --package ai-device --wheel --out-dir "$RUNNER_TEMP/inputs/wheels"
           ls -l "$RUNNER_TEMP/inputs/wheels"
       - name: Assemble the client tree
         run: |

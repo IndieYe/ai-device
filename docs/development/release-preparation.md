@@ -2,16 +2,12 @@
 
 ## 当前范围与审批
 
-`.github/workflows/release.yml` 仅限 `IndieYe/ai-device` 的 `main` 手动运行，`expected_commit` 必须是已审查的 40 位提交号。**先按目标范围做 `publish=false` 预演**。推送、运行 Actions、正式上传分别需要明确授权；push 的测试构建不会发布。此流程不打标签、不发客户端安装包，也不切换实例。
+`.github/workflows/release.yml` 仅限 `IndieYe/ai-device` 的 `main` 手动运行，`expected_commit` 必须是已审查的 40 位提交号。**先用 `publish=false` 预演**。推送、运行 Actions、正式上传分别需要明确授权；push 的测试构建不会发布。此流程不打标签、不发客户端安装包，也不切换实例。
 
-| `scope` | 按顺序上传 | 前置核验 |
-| --- | --- | --- |
-| `fs-device`（默认） | FS → Device，共四份文件 | 复用已上架的 Bash，核对两个文件的名称、未撤回状态、元数据及下载内容 SHA256；不申请 Bash 审批或上传 |
-| `all` | Bash → FS → Device，共六份文件 | 仅用于三个包都要发新版本时，不能借此补发或覆盖 |
-
-两条路径都构建三包，校验三份 wheel 与三份源码包及重建结果，验证最小安装、隔离设备连通和完整的 Device MCP 工具名。预演和正式运行均检查目标版本未被占用（仅精确版本接口返回 404 表示不存在）。若重建的 Bash 与公网任一文件不一致，停止并核对构建环境和源码，不自动扩大范围。`scripts/release_artifacts.py preflight --group fs` 可对已整理的 `release/` 只读预检两包路径，不上传。
-
-正式 `publish=true` 会重新构建。审批者应核对**该次**提交、范围、清单和两份报告；需要确认对应受保护环境与 PyPI Trusted Publisher 仍有效。每包独立审批后重新校验源码标识、六份文件摘要、所有前置公开文件与尚未发布的版本；上传后回下载验证成功才允许下一个包。出错或结果未知，先对账，不重试上传、不跳过已存在文件。仅靠本地或预演通过不代表具备发布权限。正式发布后还需从 PyPI 干净安装验收。
+- 新版本只构建 `ai-device`：一份 wheel、一份同版 sdist。旧的文件与命令包不重发、不撤回，也不作为新发布的前置条件。不要混用旧 `dist/` 和报告。原生客户端只接收同一发行包的一个 wheel；运行指纹覆盖两个内置核心。
+- `prepare` 检查源码、重建摘要、最小角色、临时连通和准确的 10 项 MCP 工具；再用 `scripts/release_artifacts.py preflight --group device` 检查整理后的 `release/`。只有 PyPI 精确版本接口返回 404 才表示尚未占用。
+- `publish=true` 会重新构建。核对**该次**提交、清单和两份报告，确认 `pypi-device` 环境保护和 PyPI Trusted Publisher 有效。只有 `publish-device` 可在审批后上传，复核提交、两文件摘要与版本占用，不再构建。上传后核对公开文件集合、撤回状态、元数据和下载摘要，再从 PyPI 干净安装验收。
+- 出错或结果未知先对账，不重试上传、不跳过已存在文件。预演不能证明有发布权限。历史六文件恢复只认原冻结清单，不可用来补发新版本。
 
 ## D1 本地发布准备（历史记录）
 

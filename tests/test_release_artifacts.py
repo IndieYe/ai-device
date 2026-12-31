@@ -17,7 +17,7 @@ def test_stage_verified_candidate(tmp_path):
     candidate(tmp_path)
     target = tmp_path / "release"
     release.stage(tmp_path, target)
-    assert len(release.check_files(target)) == 6
+    assert len(release.check_files(target)) == 2
     assert all(len(list((target / group).iterdir())) == 2 for group in release.GROUPS)
 
 
@@ -45,58 +45,30 @@ def test_check_rejects_changed_files(tmp_path, change):
     candidate(tmp_path)
     target = tmp_path / "release"
     release.stage(tmp_path, target)
-    file = next((target / "bash").iterdir())
+    file = next((target / "device").iterdir())
     if change == "tamper":
         file.write_bytes(b"changed")
     elif change == "missing":
         file.unlink()
     else:
-        (target / "bash/extra.whl").write_bytes(b"extra")
+        (target / "device/extra.whl").write_bytes(b"extra")
     with pytest.raises(ValueError):
         release.check_files(target)
 
 
-@pytest.mark.parametrize("first", ["bash", "fs", "device"])
-def test_preflight_reuses_only_verified_predecessors(tmp_path, monkeypatch, first):
+def test_preflight_requires_only_exact_device_404(tmp_path, monkeypatch):
     candidate(tmp_path)
     target = tmp_path / "release"
     release.stage(tmp_path, target)
-    manifest = release.check_files(target)
-    versions = {"bash": "0.2.0", "fs": "0.2.0", "device": "0.2.2"}
-    urls = {
-        f"https://pypi.org/pypi/{project}/{versions[g]}/json": g
-        for g, project in release.GROUPS.items()
-    }
-    reused = list(versions)[: list(versions).index(first)]
-    queried, downloaded = [], []
+    requests = []
 
-    def response(url, **kwargs):
-        if url.startswith("https://files.pythonhosted.org/"):
-            path = url.removeprefix("https://files.pythonhosted.org/")
-            downloaded.append(path)
-            return io.BytesIO((target / path).read_bytes())
-        group = urls[url]
-        queried.append(group)
-        if group not in reused:
-            raise HTTPError(url, 404, "not found", {}, None)
-        files = [
-            {
-                "filename": Path(path).name,
-                "digests": {"sha256": digest},
-                "yanked": False,
-                "url": "https://files.pythonhosted.org/" + path,
-            }
-            for path, digest in manifest.items()
-            if path.startswith(group + "/")
-        ]
-        return io.BytesIO(json.dumps({"urls": files}).encode())
+    def missing(url, **kwargs):
+        requests.append(url)
+        raise HTTPError(url, 404, "missing", {}, None)
 
-    monkeypatch.setattr(release.urllib.request, "urlopen", response)
-    release.preflight(target, first)
-    assert queried == ["bash", "fs", "device"]
-    assert sorted(downloaded) == sorted(
-        n for n in manifest if n.split("/")[0] in reused
-    )
+    monkeypatch.setattr(release.urllib.request, "urlopen", missing)
+    release.preflight(target, "device")
+    assert requests == ["https://pypi.org/pypi/ai-device/0.2.2/json"]
 
 
 @pytest.mark.parametrize("code", [200, 403, 429, 503])
@@ -108,63 +80,17 @@ def test_preflight_stops_on_occupied_or_inconclusive_version(
     release.stage(tmp_path, target)
 
     def response(url, **kwargs):
-        if "ai-device-bash" in url or "ai-device-fs" in url:
-            raise HTTPError(url, 404, "not found", {}, None)
         if code == 200:
             return io.BytesIO(b"{}")
         raise HTTPError(url, code, "unknown", {}, None)
 
     monkeypatch.setattr(release.urllib.request, "urlopen", response)
     with pytest.raises(ValueError if code == 200 else HTTPError) as error:
-        release.preflight(target, "bash")
+        release.preflight(target, "device")
     if code == 200:
         assert "ai-device 0.2.2 already exists" in str(error.value)
     else:
         assert error.value.code == code
-
-
-def test_missing_reused_bash_is_not_a_pending_upload(tmp_path, monkeypatch):
-    candidate(tmp_path)
-    target = tmp_path / "release"
-    release.stage(tmp_path, target)
-
-    def missing(url, **kwargs):
-        assert "ai-device-bash" in url
-        raise HTTPError(url, 404, "not found", {}, None)
-
-    monkeypatch.setattr(release.urllib.request, "urlopen", missing)
-    monkeypatch.setattr(
-        release.time, "sleep", lambda *_: pytest.fail("unexpected retry")
-    )
-    with pytest.raises(HTTPError):
-        release.preflight(target, "fs")
-
-
-@pytest.mark.parametrize("change", ["digest", "yanked", "extra"])
-def test_preflight_blocks_bad_reused_bash_before_fs(tmp_path, monkeypatch, change):
-    candidate(tmp_path)
-    target = tmp_path / "release"
-    release.stage(tmp_path, target)
-    manifest = release.check_files(target)
-    files = [
-        {
-            "filename": Path(n).name,
-            "digests": {"sha256": "wrong" if change == "digest" else digest},
-            "yanked": change == "yanked",
-        }
-        for n, digest in manifest.items()
-        if n.startswith("bash/")
-    ]
-    if change == "extra":
-        files.append({"filename": "extra.whl"})
-
-    def response(url, **kwargs):
-        assert "ai-device-bash" in url
-        return io.BytesIO(json.dumps({"urls": files}).encode())
-
-    monkeypatch.setattr(release.urllib.request, "urlopen", response)
-    with pytest.raises(ValueError, match="metadata mismatch|file set differs"):
-        release.preflight(target, "fs")
 
 
 @pytest.mark.parametrize("group", release.GROUPS)
@@ -212,7 +138,7 @@ def test_public_sidecars_do_not_relax_candidate_checks(tmp_path, monkeypatch, ch
     target = tmp_path / "release"
     release.stage(tmp_path, target)
     manifest = release.check_files(target)
-    artifact = next(target / n for n in manifest if n.startswith("bash/"))
+    artifact = next(target / n for n in manifest if n.startswith("device/"))
     sidecar = artifact.with_name(artifact.name + ".publish.attestation")
     if change == "directory":
         sidecar.mkdir()
@@ -221,12 +147,12 @@ def test_public_sidecars_do_not_relax_candidate_checks(tmp_path, monkeypatch, ch
     else:
         sidecar.write_text("proof")
         if change == "extra":
-            (target / "bash/extra.whl").write_bytes(b"extra")
+            (target / "device/extra.whl").write_bytes(b"extra")
         elif change == "orphan":
-            (target / "bash/unknown.whl.publish.attestation").write_text("proof")
+            (target / "device/unknown.whl.publish.attestation").write_text("proof")
         elif change == "other-group":
-            other = next(n for n in manifest if n.startswith("fs/"))
-            (target / (other + ".publish.attestation")).write_text("proof")
+            (target / "fs").mkdir()
+            (target / "fs/other.publish.attestation").write_text("proof")
         elif change == "missing":
             artifact.unlink()
         elif change == "tamper":
@@ -237,17 +163,20 @@ def test_public_sidecars_do_not_relax_candidate_checks(tmp_path, monkeypatch, ch
 
     monkeypatch.setattr(release.urllib.request, "urlopen", unexpected_network)
     with pytest.raises(ValueError):
-        release.check_public(target, "bash")
+        release.check_public(target, "device")
 
 
-def test_public_sidecars_do_not_hide_download_mismatch(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "change", ["download", "digest", "missing", "yanked", "host", "duplicate"]
+)
+def test_public_sidecars_do_not_hide_public_mismatch(tmp_path, monkeypatch, change):
     candidate(tmp_path)
     target = tmp_path / "release"
     release.stage(tmp_path, target)
     manifest = release.check_files(target)
     files = []
     for name, digest in manifest.items():
-        if name.startswith("bash/"):
+        if name.startswith("device/"):
             (target / (name + ".publish.attestation")).write_text("proof")
             files.append(
                 {
@@ -258,11 +187,24 @@ def test_public_sidecars_do_not_hide_download_mismatch(tmp_path, monkeypatch):
                 }
             )
 
+    if change == "digest":
+        files[0]["digests"]["sha256"] = "0" * 64
+    elif change == "missing":
+        files.pop()
+    elif change == "duplicate":
+        files.append(files[0])
+    elif change == "yanked":
+        files[0]["yanked"] = True
+    elif change == "host":
+        files[0]["url"] = "https://example.invalid/artifact"
+
     def response(url, **kwargs):
         if url.startswith("https://pypi.org/"):
             return io.BytesIO(json.dumps({"urls": files}).encode())
-        return io.BytesIO(b"wrong public bytes")
+        if change == "download":
+            return io.BytesIO(b"wrong public bytes")
+        return io.BytesIO((target / "device" / url.rsplit("/", 1)[-1]).read_bytes())
 
     monkeypatch.setattr(release.urllib.request, "urlopen", response)
-    with pytest.raises(ValueError, match="download mismatch"):
-        release.check_public(target, "bash")
+    with pytest.raises(ValueError):
+        release.check_public(target, "device")

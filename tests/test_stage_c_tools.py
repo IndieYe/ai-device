@@ -16,20 +16,15 @@ from verify_delivery import cleanup_process, execute
 def candidate(tmp_path):
     (tmp_path / "dist").mkdir()
     (tmp_path / "artifacts").mkdir()
-    for directory, name, version in [
-        ("bash", "ai-device-bash", "0.2.0"),
-        ("fs", "ai-device-fs", "0.2.0"),
-        ("device-runtime", "ai-device", "0.2.2"),
-    ]:
-        path = tmp_path / "packages" / directory
-        path.mkdir(parents=True)
-        (path / "pyproject.toml").write_text(
-            f'[project]\nname="{name}"\nversion="{version}"\n'
-        )
-        for suffix in (".tar.gz", "-py3-none-any.whl"):
-            (
-                tmp_path / "dist" / (name.replace("-", "_") + "-" + version + suffix)
-            ).write_bytes(b"fixture")
+    path = tmp_path / "packages/device-runtime"
+    package = path / "src/device_runtime"
+    package.mkdir(parents=True)
+    (path / "pyproject.toml").write_text(
+        '[project]\nname="ai-device"\ndynamic=["version"]\n'
+    )
+    (package / "__init__.py").write_text('__version__ = "0.2.2"\n')
+    for suffix in (".tar.gz", "-py3-none-any.whl"):
+        (tmp_path / "dist" / ("ai_device-0.2.2" + suffix)).write_bytes(b"fixture")
     hashes = {p.name: evidence.digest(p) for p in (tmp_path / "dist").iterdir()}
     delivery = {
         "artifacts": hashes,
@@ -99,7 +94,7 @@ def test_invalid_evidence_preserves_existing(tmp_path, monkeypatch, mode):
     old.parent.mkdir(parents=True)
     old.write_text("preserve")
     if mode in ("empty", "missing"):
-        for p in list((tmp_path / "dist").iterdir())[: (6 if mode == "empty" else 1)]:
+        for p in list((tmp_path / "dist").iterdir())[: (2 if mode == "empty" else 1)]:
             p.unlink()
     else:
         report = "delivery" if mode == "stale-delivery" else "artifact"
@@ -177,3 +172,18 @@ def test_failed_command_bounds_each_output_tail(tmp_path):
 def test_successful_command_returns_full_stdout(tmp_path):
     code = "import sys;sys.stdout.write('x'*15000);sys.stderr.write('diagnostic')"
     assert execute([sys.executable, "-c", code], tmp_path, {}, timeout=5) == "x" * 15000
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "ai_device_bash-0.2.1-py3-none-any.whl",
+        "ai_device_fs-0.2.2.tar.gz",
+        "ai_device-0.1.tar.gz",
+    ],
+)
+def test_mixed_or_stale_dist_blocks_release(tmp_path, name):
+    candidate(tmp_path)
+    (tmp_path / "dist" / name).write_bytes(b"unexpected")
+    with pytest.raises(ValueError, match="one ai-device"):
+        evidence.validate_candidate(tmp_path)

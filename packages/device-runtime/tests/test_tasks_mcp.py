@@ -107,7 +107,7 @@ async def test_slow_task_output_keeps_http_and_other_device_operation_responsive
 ):
     import threading
 
-    from mcp_server_bash import output_capture as capture
+    from device_runtime._bash import output_capture as capture
 
     _, _, http = live_server
     ready, release = threading.Event(), threading.Event()
