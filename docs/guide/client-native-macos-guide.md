@@ -323,7 +323,7 @@ sudo cat "/Library/Application Support/ai-device-client-management/install-note"
 
 这是最容易踩、也最难自查的一种"假忙碌"。
 
-客户端的空闲判定是 `active_requests == 0 && active_tasks == 0`。**任何通过该客户端执行的命令都计入 `active_requests`**，其中就包括 `bash` / `script` 这类远程执行通道。因此，如果从客户端通道里运行 `installer`，正在服务这条命令的客户端自己就成了障碍：它要等一个空闲实例，而它此刻正忙着跑这条命令。
+客户端的空闲判定是 `active_requests == 0 && active_tasks == 0`。**任何通过该客户端执行的命令都计入 `active_requests`**，其中就包括 `bash` / `run` 这类远程执行通道。因此，如果从客户端通道里运行 `installer`，正在服务这条命令的客户端自己就成了障碍：它要等一个空闲实例，而它此刻正忙着跑这条命令。
 
 这种情况下会得到 `AI_DEVICE_UPGRADE_REFUSED_V1`。
 

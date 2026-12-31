@@ -33,7 +33,6 @@ class OperationsParser(argparse.ArgumentParser):
 ACTIONS = {
     "bash": "bash.execute",
     "run": "bash.execute",
-    "script": "bash.execute",
     "get": "bash.get",
     "read-file": "fs.read_file",
     "write-file": "fs.write_file",
@@ -79,7 +78,7 @@ def add_operations_parser(modes):
             "--device-id", required=True, help="local for this host, or explicit remote ID"
         )
         item.add_argument("--operation-id", help="Remote only; required except for get")
-        if command in {"bash", "run", "script"}:
+        if command in {"bash", "run"}:
             item.add_argument(
                 "--cwd",
                 help="Remote: absolute or omit for home; local: defaults to current directory",
@@ -95,12 +94,10 @@ def add_operations_parser(modes):
             stdin.add_argument("--stdin-file")
             if command == "run":
                 item.add_argument("argv", nargs=argparse.REMAINDER)
-            elif command == "bash":
-                item.add_argument("--command", required=True)
             else:
                 source = item.add_mutually_exclusive_group(required=True)
-                source.add_argument("--script")
-                source.add_argument("--script-file")
+                source.add_argument("--command", help="Bash source checked with bash -n")
+                source.add_argument("--command-file", help="Local UTF-8 Bash source, or -")
         elif command == "get":
             item.add_argument("--execution-id", required=True)
             item.add_argument("--timeout", type=float, default=0)
@@ -165,6 +162,8 @@ def operation_from_args(args):
     limit = LocalOperation.payload_limit if args.device_id == "local" else MAX_OPERATION_BYTES
     values = vars(args).copy()
     command = args.operation_command
+    if command == "bash" and args.command_file == "-" and args.stdin_file == "-":
+        raise InputError("stdin_source_conflict")
     for field in ("stdin", "content", "text"):
         path = values.pop(field + "_file", None)
         if path is not None:
@@ -175,12 +174,16 @@ def operation_from_args(args):
     if command == "run":
         argv = values["argv"]
         values["argv"] = argv[1:] if argv[:1] == ["--"] else argv
-    if command in {"bash", "run", "script"}:
-        values["mode"] = command
-        if command == "bash":
-            values["command"] = args.command
-        if command == "script" and args.script_file:
-            values["script"] = read_local_text(args.script_file, limit)
+        values["mode"] = "run"
+    elif command == "bash":
+        # Use the managed wire mode also used by MCP, including for one-liners.
+        values["mode"] = "script"
+        values["script"] = (
+            read_local_text(args.command_file, limit)
+            if args.command_file is not None
+            else args.command
+        )
+        values.pop("command")
     from .protocol import ARGUMENTS
 
     model = ARGUMENTS[ACTIONS[command]]

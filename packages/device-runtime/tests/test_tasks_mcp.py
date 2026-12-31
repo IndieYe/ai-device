@@ -33,8 +33,8 @@ async def test_real_task_stdio_snapshots_disconnect_restart(live_server, tmp_pat
         identity = await session.initialize()
         assert identity.serverInfo.version == __version__
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
-        assert len(tools) == 12
-        for name in ("run", "bash", "script", "get"):
+        assert len(tools) == 11
+        for name in ("run", "bash", "get"):
             assert "pid" not in tools[name].inputSchema["properties"]
         args = {
             "cwd": str(tmp_path),
@@ -48,6 +48,28 @@ async def test_real_task_stdio_snapshots_disconnect_restart(live_server, tmp_pat
             ],
         }
         async with running_client(live_server, state_dir, executor):
+            assert "script" not in tools
+            assert set(tools["bash"].inputSchema["required"]) == {"device_id", "command"}
+            for suffix, code, expected in [
+                ("stdin", "read -r value\nprintf '%s' \"$value\"", "中文 $HOME"),
+                ("syntax", "touch should-not-exist\nif then", None),
+            ]:
+                result = await session.call_tool(
+                    "bash",
+                    {
+                        "device_id": "laptop-one",
+                        "operation_id": f"managed-{suffix}",
+                        "cwd": str(tmp_path),
+                        "command": code,
+                        "stdin": "中文 $HOME\n",
+                    },
+                )
+                data = json.loads(result.content[0].text)["result"]["data"]
+                if expected is None:
+                    assert data["code"] == "SCRIPT_SYNTAX_ERROR"
+                    assert not (tmp_path / "should-not-exist").exists()
+                else:
+                    assert data["output"] == expected
             response = await session.call_tool(
                 "run",
                 {

@@ -64,7 +64,6 @@ async def test_advertised_tool_names_use_server_namespace():
         "get_operation",
         "run",
         "bash",
-        "script",
         "get",
         "read_file",
         "write_file",
@@ -72,7 +71,7 @@ async def test_advertised_tool_names_use_server_namespace():
         "insert_file",
         "read_image",
     }
-    assert len(tools) == 12
+    assert len(tools) == 11
 
 
 async def test_stdio_run_integer_contract(tmp_path):
@@ -95,7 +94,6 @@ async def test_stdio_run_integer_contract(tmp_path):
             for tool, source in (
                 ("run", {"argv": ["pwd"]}),
                 ("bash", {"command": "pwd"}),
-                ("script", {"script": "pwd"}),
             ):
                 result = await session.call_tool(
                     tool, {"device_id": "test-device", "operation_id": f"home-{tool}", **source}
@@ -261,8 +259,8 @@ async def test_unknown_arguments_rejected_before_dispatch(tmp_path):
                     {"path": str(target), "text": "changed", "at_end": True, "dryRun": True},
                 ),
                 ("run", {"argv": ["touch", str(tmp_path / "bad")], "workdir": str(tmp_path)}),
-                ("bash", {"command": "true", "stdin": "data"}),
-                ("script", {"script": "true", "workdir": str(tmp_path)}),
+                ("bash", {"command": "true", "script": "data"}),
+                ("bash", {"command": "true", "workdir": str(tmp_path)}),
             ]:
                 for identity in [
                     {"device_id": "local"},
@@ -306,7 +304,7 @@ async def test_host_identity_is_per_request_and_local_commands_only(tmp_path):
                 mode, source = [
                     ("bash", {"command": probe}),
                     ("run", {"argv": ["/bin/sh", "-c", probe]}),
-                    ("script", {"script": probe}),
+                    ("bash", {"command": probe, "stdin": "separate"}),
                 ][i - 1]
                 result = await session.call_tool(
                     mode, {"device_id": "local", **source}, meta={"shell_env": env}

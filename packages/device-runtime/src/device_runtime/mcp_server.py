@@ -163,7 +163,7 @@ def create_mcp(url: str, token: str):
         stdin: Annotated[str | None, Field(max_length=4 * MIB)] = None,
         purpose: Annotated[str | None, Field(max_length=1000)] = None,
     ) -> dict:
-        """Execute argv on the explicit device. timeout is foreground wait; default continues in background.
+        """Execute literal argv without implicit shell expansion on the explicit device. timeout is foreground wait; default continues in background.
 
         Local: up to 4096 argv items (256 KiB total), stdin 4 MiB. Remote: 256 items, 8192 characters each; keep operation_id for recovery; never replay uncertain execution under a new ID.
         Paths belong to device. Use get with the returned execution_id, not a PID.
@@ -193,43 +193,21 @@ def create_mcp(url: str, token: str):
         timeout: Annotated[float, Field(strict=True, gt=0, le=300)] = 60,
         bytes: Annotated[int, Field(strict=True, ge=0, le=131072)] = 8192,
         timeout_behavior: Literal["background", "kill"] = "background",
-        purpose: str | None = None,
-    ) -> dict:
-        """Run a Bash command on device, with the same background/timeout semantics as run."""
-        return await execute(
-            device_id,
-            operation_id,
-            {
-                "mode": "bash",
-                "command": command,
-                "cwd": cwd,
-                "timeout": timeout,
-                "bytes": bytes,
-                "timeout_behavior": timeout_behavior,
-                "purpose": purpose,
-            },
-        )
-
-    @mcp.tool(annotations=action)
-    async def script(
-        device_id: Target,
-        *,
-        operation_id: OperationID = None,
-        script: str,
-        cwd: DeviceCwd = None,
-        timeout: Annotated[float, Field(strict=True, gt=0, le=300)] = 60,
-        bytes: Annotated[int, Field(strict=True, ge=0, le=131072)] = 8192,
-        timeout_behavior: Literal["background", "kill"] = "background",
         stdin: Annotated[str | None, Field(max_length=4 * MIB)] = None,
         purpose: str | None = None,
     ) -> dict:
-        """Run a managed Bash script after bash -n. Script and stdin are separate device artifacts."""
+        """Run Bash commands or multiline code after bash -n, with separate optional stdin.
+
+        Runs as a managed file, not bash -c. Use run for literal argv.
+        Same device, timeout and background rules as run; query get with execution_id.
+        """
         return await execute(
             device_id,
             operation_id,
             {
+                # Established wire mode supports preflight and separate stdin on older clients.
                 "mode": "script",
-                "script": script,
+                "script": command,
                 "cwd": cwd,
                 "timeout": timeout,
                 "bytes": bytes,

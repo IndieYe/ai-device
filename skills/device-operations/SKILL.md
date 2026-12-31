@@ -48,9 +48,8 @@ null 表示未上报或离线，不猜测版本。MCP `get_version` 查询 MCP �
 | `get_version` | `version` | 只读返回运行中的 MCP/中心版本；CLI 查询中心，本地 `device-runtime --version` 不证明后台服务版本 |
 | `list_devices` | `list-devices` | offset/limit，最多 100 项，按 next_offset 续页 |
 | `get_operation` | `get-operation` | 查询同一个操作，不重新执行 |
-| `bash` | `bash` | command，Shell 解析 |
+| `bash` | `bash` | command 接收单行或多行 Bash，先 bash -n，再以托管文件执行；可独立传 stdin，CLI 支持 --command-file |
 | `run` | `run` | argv，不经过 Shell |
-| `script` | `script` | 先 bash -n，脚本与 stdin 分离 |
 | `get` | `get` | execution_id，当前状态、等待及输出尾部 |
 | `read_file` | `read-file` | chars/lines、offset/limit、direction、max_chars |
 | `write_file` | `write-file` | 写入可能覆盖，先核实路径与授权 |
@@ -92,7 +91,7 @@ stdout（help 除外）为一个 JSON 对象 `{"ok":bool,"code":string,"data":..
 
 ## 统一执行与后台查询
 
-远端 bash/run/script 要求稳定 operation_id；timeout 是前台等待秒数（默认60，0<timeout≤300），timeout_behavior 默认 background，达到等待时间原命令继续运行，返回 result.data.code=BACKGROUND。kill 表示等待到期终止本次命令，不增加服务操作授权。bytes 是内联输出预算，允许0。
+远端 bash/run 要求稳定 operation_id；timeout 是前台等待秒数（默认60，0<timeout≤300），timeout_behavior 默认 background，达到等待时间原命令继续运行，返回 result.data.code=BACKGROUND。kill 表示等待到期终止本次命令，不增加服务操作授权。bytes 是内联输出预算，允许0。
 
 远端后台 execution_id 就是原 operation_id，不使用裸PID。get(device_id, execution_id, timeout=0, bytes=200) 返回当前状态和输出尾部；timeout 为0–300秒，仅等待不取消，不需要调用方管理新查询ID。result.data.state/exit_code 才是命令状态，外层 succeeded 只表示查询完成。网络故障或unknown先对账原ID，不盲目重发。get 的不确定回执保留内部查询ID。 首次快照立即提交并使用正常 HTTP 传输超时，因此实际调用可超过很短的 timeout；已有回执后的刷新等待到期返回最近已知回执，可能仍为运行中或 sent/result=null，后者按返回的内部查询ID用 get_operation 回收。查询ID在本地生成，不单独证明中心已受理；404不能证明原命令未执行。
 
@@ -102,7 +101,7 @@ stdout（help 除外）为一个 JSON 对象 `{"ok":bool,"code":string,"data":..
 
 ## 路径、文件与图片
 
-- bash/run/script 可省略 `cwd`，默认目标设备执行账号的家目录。依赖目录的命令或旧版中心、客户端仍显式传设备绝对路径。
+- bash/run 可省略 `cwd`，默认目标设备执行账号的家目录。依赖目录的命令或旧版中心、客户端仍显式传设备绝对路径。
 - `cwd`、`path`、返回的 `output_path`/`diff.temp_file` 都属于目标设备；绝不交给中心本机 FS 打开。需要更多输出或 diff 时，在同一设备上用 read-file 分段读取。
 - CLI 的 `*-file` 输入和 `--save-image` 才是显式本地路径。绝不能把远程返回路径当成本地输入路径。
 - 首次读取采用有界预算，再按游标/范围展开；读取结果可能截断，写入后的核验需在同设备同路径读回并比对，不能拿受理回执代替内容验证。
@@ -131,4 +130,4 @@ stdout（help 除外）为一个 JSON 对象 `{"ok":bool,"code":string,"data":..
 
 ## 执行协议边界
 
-当前协议仅使用 `bash.execute`/`bash.get`；CLI 使用 `bash/run/script/get`，不保留旧执行或任务命令。每设备实例的普通请求、查询、活动任务并发上限分别可配置，默认均8，只接受正整数。旧实例启动脚本不匹配时不承诺原地升级，不自动覆盖脚本或删除历史数据。
+当前协议仅使用 `bash.execute`/`bash.get`；CLI 使用 `bash/run/get`，不保留旧执行或任务命令。每设备实例的普通请求、查询、活动任务并发上限分别可配置，默认均8，只接受正整数。旧实例启动脚本不匹配时不承诺原地升级，不自动覆盖脚本或删除历史数据。

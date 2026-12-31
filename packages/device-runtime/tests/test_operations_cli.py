@@ -15,8 +15,7 @@ from device_runtime.protocol import Operation
 
 CASES = [
     ("run", ["--", "pwd"], "bash.execute", {"mode": "run", "argv": ["pwd"]}),
-    ("bash", ["--command", "pwd"], "bash.execute", {"mode": "bash", "command": "pwd"}),
-    ("script", ["--script", "pwd"], "bash.execute", {"mode": "script", "script": "pwd"}),
+    ("bash", ["--command", "pwd"], "bash.execute", {"mode": "script", "script": "pwd"}),
     (
         "run",
         ["--cwd", "/tmp", "--", "echo", "hello"],
@@ -154,6 +153,10 @@ def test_receipt_exit_codes(mock_api, capsys, state, status, code):
         ["run", "--cwd", "/tmp", "--timeout", "nan", "--", "echo"],
         ["run", "--cwd", "/tmp", "--timeout", "301", "--", "echo"],
         ["run", "--cwd", "/tmp"],
+        ["script", "--script", "private-invalid-json"],
+        ["bash", "--script", "private-invalid-json"],
+        ["bash", "--command-file", "-", "--stdin-file", "-"],
+        ["bash", "--command", "echo", "--command-file", "-"],
         ["write-file", "--path", "/tmp/a"],
         ["insert-file", "--path", "/tmp/a", "--text", "x", "--at-end", "--line", "1"],
         ["edit-file", "--path", "/tmp/a", "--edits-json", "private-invalid-json"],

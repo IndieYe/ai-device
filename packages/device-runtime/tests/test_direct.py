@@ -61,13 +61,15 @@ async def test_local_mcp_offline(monkeypatch, tmp_path):
     for name, params in [
         ("run", {"argv": ["printf", "%s", 'a & "b"']}),
         ("bash", {"command": "printf ok"}),
-        ("script", {"script": "printf ok"}),
+        ("bash", {"command": "cat", "stdin": "中文 $HOME"}),
         ("write_file", {"path": "test", "content": "value"}),
         ("read_file", {"path": "test"}),
     ]:
         result = await m.call_tool(name, {"device_id": "local", **params})
         r = result[1] if isinstance(result, tuple) else json.loads(result[0].text)
         assert r["state"] == "succeeded"
+        if name == "bash" and "stdin" in params:
+            assert r["result"]["data"]["output"] == params["stdin"]
         if name == "run":
             assert r["result"]["data"]["output"] == 'a & "b"'
     for params in [
@@ -110,7 +112,10 @@ def test_cli_background(tmp_path, monkeypatch):
         assert p.returncode == 0, p.stdout
         return json.loads(p.stdout)["data"]["result"]["data"]
 
-    result = cli("bash", "--timeout", "0.05", "--command", "sleep 0.4; printf done")
+    source = tmp_path / "shell.txt"
+    source.write_text("read -r data\nprintf '%s' \"$data\"", encoding="utf-8")
+    assert cli("bash", "--command-file", str(source), "--stdin", "a $b\n")["output"] == "a $b"
+    result = cli("bash", "--timeout", "0.05", "--command", "sleep 0.4; cat", "--stdin", "done")
     assert result["code"] == "BACKGROUND"
     done = cli("get", "--execution-id", result["execution_id"], "--timeout", "3")
     assert done["exit_code"] == 0 and done["output"] == "done"
@@ -334,3 +339,24 @@ async def test_local_cli_large_input_and_preview_budget(tmp_path, monkeypatch):
     op = make_operation("local", None, "bash.execute", {"argv": ["cat", str(src)], "bytes": 12000})
     data = (await execute_local(op))["result"]["data"]
     assert data["truncated"] and 11990 <= data["returned_output_bytes"] <= 12000
+
+
+async def test_bash_preflight_and_large_source(tmp_path, monkeypatch):
+    from device_runtime.mcp_server import create_mcp
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    mcp = create_mcp("", "")
+
+    async def invoke(command):
+        result = await mcp.call_tool("bash", {"device_id": "local", "command": command})
+        receipt = result[1] if isinstance(result, tuple) else json.loads(result[0].text)
+        return receipt["result"]["data"]
+
+    error = await invoke("touch unintended\nif then")
+    assert error["code"] == "SCRIPT_SYNTAX_ERROR"
+    assert not (tmp_path / "unintended").exists()
+    data = await invoke(
+        "#" + "x" * 300000 + '\nprintf "%s" "$0" | grep -q script.sh && printf done'
+    )
+    assert data["exit_code"] == 0 and data["output"] == "done"
