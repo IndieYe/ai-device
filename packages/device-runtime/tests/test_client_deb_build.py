@@ -43,6 +43,7 @@ def test_build_hooks_and_layout(tmp_path, monkeypatch):
     assert entry.stat().st_mode & 0o777 == 0o755
     assert calls[0][:2] == ["dpkg-deb", "--root-owner-group"]
     prerm = (output / "root/DEBIAN/prerm").read_text()
+    assert (output / "root/DEBIAN/preinst").read_text() == module.PREINST
     assert "upgrade|remove|deconfigure" in prerm
     assert "inactive:0:0|failed:0:0" in prerm
     assert "python3 -I -B -m device_runtime.client_package stop" in prerm
@@ -260,3 +261,70 @@ def test_strict_umask_leaves_no_unreadable_directory(tmp_path, monkeypatch):
     assert unreadable == []
     assert (root / "usr").stat().st_mode & 0o777 == 0o755
     assert (root / "usr/bin").stat().st_mode & 0o777 == 0o755
+
+
+def _preinst(tmp_path, action="upgrade", guard=None):
+    script = module.PREINST.replace(module.STOP, guard or module.STOP)
+    script = script.replace("/etc/systemd/system", str(tmp_path / "units"))
+    script = script.replace(
+        "/opt/ai-device-client/runtime/lib/python3.13/site-packages", str(tmp_path.resolve())
+    )
+    assert "/opt/ai-device-client/runtime/lib" not in script
+    return subprocess.run(["/bin/sh", "-c", script, "preinst", action], check=False)
+
+
+@pytest.mark.parametrize("pilot", [False, True])
+def test_upgrade_removes_retired_caches_before_unpack(tmp_path, pilot):
+    dirs = [
+        "mcp_server_fs/core",
+        "mcp_server_fs/patch",
+        "mcp_server_fs",
+        "mcp_server_bash/backends",
+        "mcp_server_bash",
+    ]
+    for name in dirs:
+        package = tmp_path / name
+        cache = package / "__pycache__"
+        cache.mkdir(parents=True)
+        (cache / "__init__.cpython-313.pyc").write_bytes(b"cache")
+        if not pilot:
+            (package / "__init__.py").write_text("pass")
+    assert _preinst(tmp_path).returncode == 0
+    if not pilot:
+        # Simulate dpkg removing only the old manifest's files and directories.
+        for name in dirs:
+            (tmp_path / name / "__init__.py").unlink()
+            (tmp_path / name).rmdir()
+    assert not list(tmp_path.iterdir())
+    assert _preinst(tmp_path).returncode == 0
+
+
+def test_upgrade_does_not_follow_links_or_sweep_unrelated_files(tmp_path):
+    outside = tmp_path / "device_runtime/__pycache__"
+    outside.mkdir(parents=True)
+    keep = outside / "live.pyc"
+    keep.write_bytes(b"keep")
+    fs = tmp_path / "mcp_server_fs"
+    cache = fs / "__pycache__"
+    cache.mkdir(parents=True)
+    (cache / "link.pyc").symlink_to(keep)
+    (cache / "notes").touch()
+    (fs / "local.pyc").touch()
+    (fs / "core").symlink_to(outside.parent)
+    (fs / "patch").mkdir()
+    (fs / "patch/__pycache__").symlink_to(outside)
+    (tmp_path / "mcp_server_bash").symlink_to(outside.parent)
+    assert _preinst(tmp_path).returncode == 0
+    assert keep.read_bytes() == b"keep"
+    assert (cache / "link.pyc").is_symlink()
+    assert (cache / "notes").exists() and (fs / "local.pyc").exists()
+
+
+def test_cleanup_only_after_successful_upgrade_guard(tmp_path):
+    cache = tmp_path / "mcp_server_fs/__pycache__"
+    cache.mkdir(parents=True)
+    file = cache / "test.pyc"
+    file.touch()
+    assert _preinst(tmp_path, "install").returncode == 0
+    assert _preinst(tmp_path, guard="set -eu\nfalse\necho unreachable\n").returncode != 0
+    assert file.exists()

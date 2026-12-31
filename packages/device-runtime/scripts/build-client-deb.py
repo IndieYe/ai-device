@@ -28,6 +28,35 @@ MINIMUM_GLIBC = "2.17"
 STOP = (Path(__file__).parent / "client_package_stop.sh").read_text()
 
 
+# dpkg tries to remove obsolete directories during unpack, before postinst.
+# Run STOP in a subshell: an unregistered client exits the guard successfully
+# but can still have caches. A refused stop must abort before any cleanup.
+PREINST = "#!/bin/sh\nset -eu\n(\n" + STOP + "\n)\n" + r"""
+[ "${1:-}" = upgrade ] || exit 0
+site=/opt/ai-device-client/runtime/lib/python3.13/site-packages
+[ -d "$site" ] || exit 0
+[ "$(cd -P "$site" && pwd -P)" = "$site" ] || exit 0
+
+# Only the five retired directories, children first. Earlier pilot installs
+# may already have removed the sources, leaving just the cache directories.
+for module in mcp_server_fs/core mcp_server_fs/patch mcp_server_fs \
+              mcp_server_bash/backends mcp_server_bash; do
+    dir=$site/$module
+    [ -d "$dir" ] && [ ! -L "$site/${module%%/*}" ] && [ ! -L "$dir" ] || continue
+    cache=$dir/__pycache__
+    if [ -d "$cache" ] && [ ! -L "$cache" ]; then
+        for file in "$cache"/*.pyc; do
+            [ -f "$file" ] && [ ! -L "$file" ] || continue
+            rm -f "$file" || echo "warning: could not remove $file" >&2
+        done
+        rmdir "$cache" 2>/dev/null || :
+    fi
+    # Nonempty directories belong to dpkg or contain unrelated files.
+    rmdir "$dir" 2>/dev/null || :
+done
+"""
+
+
 def build(tree, output, version):
     if (
         not version
@@ -93,7 +122,7 @@ Description: Self-contained AI Device client
  Includes private Python and client dependencies; configuration is kept separately.
 """)
     scripts = {
-        "preinst": "#!/bin/sh\n" + STOP,
+        "preinst": PREINST,
         "prerm": '#!/bin/sh\ncase "${1:-}" in upgrade|remove|deconfigure) ;; *) exit 0 ;; esac\n'
         + STOP,
         "postinst": """#!/bin/sh
