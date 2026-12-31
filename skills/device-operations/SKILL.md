@@ -51,7 +51,7 @@ null 表示未上报或离线，不猜测版本。MCP `get_version` 查询 MCP �
 | `bash` | `bash` | command 接收单行或多行 Bash，先 bash -n，再以托管文件执行；可独立传 stdin，CLI 支持 --command-file |
 | `run` | `run` | argv，不经过 Shell |
 | `get` | `get` | execution_id，当前状态、等待及输出尾部 |
-| `read_file` | `read-file` | chars/lines、offset/limit、direction、max_chars |
+| `read_text` | `read-file` | chars/lines、offset/limit、direction、max_chars |
 | `write_file` | `write-file` | 写入可能覆盖，先核实路径与授权 |
 | `edit_file` | `edit-file` | 精确 oldText/newText，dry_run/include_diff |
 | `insert_file` | `insert-file` | line/before/after/at_end 恰好选一项；锚点须非空且唯一，旧客户端可能只匹配第一处 |
@@ -97,7 +97,7 @@ stdout（help 除外）为一个 JSON 对象 `{"ok":bool,"code":string,"data":..
 
 `get_operation` / `get-operation` 对账的是指定操作的回执，不刷新后台执行状态：原执行 ID 可能仍返回最初的 `BACKGROUND/running` 快照，即使命令已完成。实时状态与最终退出码用 `get(execution_id)`；`get(timeout=0)` 即使命令已完成也可能返回 `sent/result=null`，按内部查询 ID 回收，或用正等待时间查询。
 
-需要完整输出时用同设备 read_file 读取 output_path。客户端重启后可能unknown，不接管裸PID。旧低层 CLI/协议仅用于运维恢复，不再公开三个任务 MCP 工具。新中心与设备包需配套升级，不自动部署或重启。
+需要完整输出时用同设备 read_text 读取 output_path。客户端重启后可能unknown，不接管裸PID。旧低层 CLI/协议仅用于运维恢复，不再公开三个任务 MCP 工具。新中心与设备包需配套升级，不自动部署或重启。
 
 ## 路径、文件与图片
 

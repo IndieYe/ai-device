@@ -63,7 +63,7 @@ async def test_local_mcp_offline(monkeypatch, tmp_path):
         ("bash", {"command": "printf ok"}),
         ("bash", {"command": "cat", "stdin": "中文 $HOME"}),
         ("write_file", {"path": "test", "content": "value"}),
-        ("read_file", {"path": "test"}),
+        ("read_text", {"path": "test"}),
     ]:
         result = await m.call_tool(name, {"device_id": "local", **params})
         r = result[1] if isinstance(result, tuple) else json.loads(result[0].text)

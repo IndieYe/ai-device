@@ -235,7 +235,7 @@ def create_mcp(url: str, token: str):
         )
 
     @mcp.tool(annotations={**read_only, "idempotentHint": True})
-    async def read_file(
+    async def read_text(
         device_id: Target,
         *,
         operation_id: OperationID = None,
@@ -246,7 +246,7 @@ def create_mcp(url: str, token: str):
         limit: Annotated[int | None, Field(strict=True, ge=0)] = None,
         direction: Literal["forward", "backward"] = "forward",
     ) -> dict:
-        """Read an explicit device path and return the completed result.
+        """Read text by characters or lines, forward or backward. Use read_image for images.
 
         Waits for the file result within a bounded budget; an unfinished receipt keeps
         the same operation_id for get_operation. Never reads through center FS.

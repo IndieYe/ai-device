@@ -262,7 +262,7 @@ device-runtime ops get-operation --device-id laptop-one --operation-id image-001
 
 操作端安装本包`mcp` extra，运行`device-mcp`或`python -m device_runtime.mcp_server`。远端走 HTTP；本机直连另需 `client` extra。MCP SDK限定宿主当前支持的v1系列。环境`DEVICE_RUNTIME_API_URL`为独立中心根URL或宿主`/device-runtime`URL，`DEVICE_RUNTIME_ADMIN_TOKEN`为操作Token。凭证由操作员/安全环境提供，禁止放入URL、命令参数或提交的MCP JSON。远程API必须HTTPS，不跟随重定向，不使用环境代理。
 
-公开 11 个工具：`get_version`、`list_devices`、`get_operation`、`bash`、`run`、`get`、`read_file`、`write_file`、`edit_file`、`insert_file`、`read_image`。宿主注册为 device 时使用 `device__run` 等完整名称；不公开 run_argv/start_task/get_task/read_task_output 别名。
+公开 11 个工具：`get_version`、`list_devices`、`get_operation`、`bash`、`run`、`get`、`read_text`、`write_file`、`edit_file`、`insert_file`、`read_image`。宿主注册为 device 时使用 `device__run` 等完整名称；不公开 run_argv/start_task/get_task/read_task_output 别名。
 
 远端执行工具要求 device_id、稳定 operation_id。MCP 和 CLI 均可省略 cwd，由设备端解析为执行账号的家目录，不使用中心目录；不可用时失败。省略需要新版中心与客户端（连接时声明 `X-Device-Home-Cwd: 1`），旧设备仍须显式传 cwd。run 使用 argv，bash 使用 command（先 bash -n，可单独传 stdin）。共同支持 timeout（前台等待，默认60秒，0<timeout≤300）、timeout_behavior（默认 background，可选 kill）、bytes（0–131072，默认8192）、purpose。
 
@@ -270,7 +270,7 @@ device-runtime ops get-operation --device-id laptop-one --operation-id image-001
 
 默认等待到期后原命令继续运行，result.data.code=BACKGROUND，远端 execution_id 等于原 operation_id。使用 get(device_id, execution_id, timeout=0, bytes=200) 查询当前状态与输出尾部；timeout 可为0–300秒，只等待不取消。短 HTTP 请求组成等待，不将网络超时当作执行超时。提交不确定先 get_operation 原ID，禁止换ID重放。get 内部生成查询ID；遇到不确定保留返回的查询ID进行对账。
 
-执行完成看 result.data.state、exit_code，外层 state 是操作回执状态。网络/客户端故障可能 unknown；客户端重启不接管 PID。output_path 属于设备，需要完整输出时通过同设备 read_file 读取。
+执行完成看 result.data.state、exit_code，外层 state 是操作回执状态。网络/客户端故障可能 unknown；客户端重启不接管 PID。output_path 属于设备，需要完整输出时通过同设备 read_text 读取。
 
 CLI 新入口为 bash/run/get，参数使用连字符（输出预算为 --bytes）。例如：
 

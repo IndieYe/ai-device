@@ -249,7 +249,7 @@ async def test_real_bash_stdio_bounded_wait(live_server, tmp_path, delayed):
             assert marker.read_text() == "once\n"
 
 
-@pytest.mark.parametrize("tool", ["read_file", "write_file", "edit_file", "insert_file"])
+@pytest.mark.parametrize("tool", ["read_text", "write_file", "edit_file", "insert_file"])
 async def test_file_tools_return_completed_result(tool, live_server, tmp_path):
     """File tools must deliver the terminal receipt, not a bare acceptance notice."""
     mcp = pytest.importorskip("mcp")
@@ -270,7 +270,7 @@ async def test_file_tools_return_completed_result(tool, live_server, tmp_path):
         },
     )
     arguments = {
-        "read_file": {"path": str(target)},
+        "read_text": {"path": str(target)},
         "write_file": {"path": str(target), "content": "written\n"},
         "edit_file": {"path": str(target), "edits": [{"oldText": "first", "newText": "edited"}]},
         "insert_file": {"path": str(target), "text": "!", "at_end": True},
@@ -309,5 +309,5 @@ async def test_file_tools_return_completed_result(tool, live_server, tmp_path):
                 assert failure["state"] == "failed"
                 assert failure["result"]["data"]["error"]["code"] == "AMBIGUOUS_MATCH"
                 assert target.read_text() == "same\nsame"
-    if tool == "read_file":
+    if tool == "read_text":
         assert receipt["result"]["data"]["content"] == "first\n"

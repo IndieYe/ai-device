@@ -291,7 +291,7 @@ async def test_real_stdio_extensions_and_deduplication(live_server, tmp_path):
         file = tmp_path / "stdio 中文.txt"
         await call("write_file", "p1-write", {"path": str(file), "content": "a\nb\n"})
         got = await call(
-            "read_file",
+            "read_text",
             "p1-read",
             {"path": str(file), "type": "lines", "offset": 1, "limit": 1},
         )
@@ -344,9 +344,9 @@ async def test_real_stdio_extensions_and_deduplication(live_server, tmp_path):
         assert (await http.get("/v1/operations/p1-invalid")).status_code == 404
         for index, (tool, args) in enumerate(
             [
-                ("read_file", {"path": str(file), "offset": True}),
-                ("read_file", {"path": str(file), "limit": "1"}),
-                ("read_file", {"path": str(file), "max_chars": MAX_READ_CHARS + 1}),
+                ("read_text", {"path": str(file), "offset": True}),
+                ("read_text", {"path": str(file), "limit": "1"}),
+                ("read_text", {"path": str(file), "max_chars": MAX_READ_CHARS + 1}),
                 (
                     "edit_file",
                     {
@@ -383,7 +383,7 @@ async def test_real_stdio_extensions_and_deduplication(live_server, tmp_path):
         assert diff["total_chars"] > 1_048_576
         assert Path(diff["temp_file"]).is_relative_to(state_dir / "file-results")
         diff_chunk = await call(
-            "read_file",
+            "read_text",
             "p1-diff-chunk",
             {
                 "path": diff["temp_file"],

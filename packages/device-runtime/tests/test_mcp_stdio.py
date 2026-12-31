@@ -65,7 +65,7 @@ async def test_advertised_tool_names_use_server_namespace():
         "run",
         "bash",
         "get",
-        "read_file",
+        "read_text",
         "write_file",
         "edit_file",
         "insert_file",
@@ -164,11 +164,11 @@ async def test_get_schema_has_execution_id_without_query_id():
     assert schema["properties"]["timeout"]["default"] == 0
 
 
-async def test_read_file_advertised_schema_matches_protocol():
+async def test_read_text_advertised_schema_matches_protocol():
     from device_runtime.mcp_server import create_mcp
 
     tools = await create_mcp("http://127.0.0.1:1", "isolated-schema-token").list_tools()
-    schema = next(t.inputSchema for t in tools if t.name == "read_file")
+    schema = next(t.inputSchema for t in tools if t.name == "read_text")
     field = schema["properties"]["max_chars"]
     assert field["type"] == "integer"
     assert field["minimum"] == 1
@@ -176,7 +176,7 @@ async def test_read_file_advertised_schema_matches_protocol():
     assert field["default"] == 10000
 
 
-async def test_stdio_read_file_max_chars_contract(tmp_path):
+async def test_stdio_read_text_max_chars_contract(tmp_path):
     with center() as (port, calls):
         params = StdioServerParameters(
             command=sys.executable,
@@ -201,7 +201,7 @@ async def test_stdio_read_file_max_chars_contract(tmp_path):
             ):
                 before = len(calls)
                 result = await session.call_tool(
-                    "read_file", {**base, "operation_id": f"read-valid-{index}", **arguments}
+                    "read_text", {**base, "operation_id": f"read-valid-{index}", **arguments}
                 )
                 assert not result.isError, result.content
                 assert len(calls) == before + 1
@@ -218,7 +218,7 @@ async def test_stdio_read_file_max_chars_contract(tmp_path):
             ):
                 before = len(calls)
                 result = await session.call_tool(
-                    "read_file", {**base, "operation_id": f"read-invalid-{index}", **arguments}
+                    "read_text", {**base, "operation_id": f"read-invalid-{index}", **arguments}
                 )
                 assert result.isError
                 assert len(calls) == before
