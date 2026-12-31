@@ -47,8 +47,19 @@ async def test_real_socket_get_running_then_completed(live_server, tmp_path):
             snapshot = await api.get_execution("laptop-one", "review-original", timeout=0.05)
             assert time.monotonic() - started < 0.5
             assert snapshot is not None
-            if snapshot["result"] is None:
-                snapshot = await api.get_operation("laptop-one", snapshot["operation_id"])
+            # The short wait can expire before the device reports this query's result.
+            pending = {"dispatching", "sent", "running"}
+            if snapshot["state"] in pending:
+                query_id = snapshot["operation_id"]
+
+                async def query_finished():
+                    nonlocal snapshot
+                    snapshot = await api.get_operation("laptop-one", query_id)
+                    return snapshot["state"] not in pending
+
+                await eventually(query_finished)
+            assert snapshot["state"] == "succeeded"
+            assert snapshot["result"] is not None
             assert snapshot["result"]["data"]["state"] == "running"
             (tmp_path / "release").touch()
             final = None
