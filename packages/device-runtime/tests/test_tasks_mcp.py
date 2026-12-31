@@ -216,7 +216,9 @@ async def test_real_bash_stdio_bounded_wait(live_server, tmp_path, delayed):
     ):
         await session.initialize()
         async with asyncio.timeout(8):
+            arguments["purpose"] = "验证后台任务"
             response = await session.call_tool("run", arguments)
+            assert response.meta == {"summary": "验证后台任务"}
             assert not response.isError, response.content
             value = json.loads(response.content[0].text)
             if delayed:

@@ -206,6 +206,8 @@ device-runtime ops get-operation --device-id laptop-one --operation-id image-001
 
 远端执行工具要求 device_id、稳定 operation_id。MCP 和 CLI 均可省略 cwd，由设备端解析为执行账号的家目录，不使用中心目录；不可用时失败。省略需要新版中心与客户端（连接时声明 `X-Device-Home-Cwd: 1`），旧设备仍须显式传 cwd。run 使用 argv，bash 使用 command（先 bash -n，可单独传 stdin）。共同支持 timeout（前台等待，默认60秒，0<timeout≤300）、timeout_behavior（默认 background，可选 kill）、bytes（0–131072，默认8192）、purpose。
 
+MCP 的 `run`、`bash` 可用 `purpose` 以一句简短中文说明命令目的，不含敏感参数。宿主从 `summary_key` 读取调用摘要，回执通过 `_meta.summary` 保留用途；未填或纯空白时显示工具名。
+
 迁移：原 `script` 调用改为 `bash` + `command`；CLI 的 `--script-file` 改为 `--command-file`（读取操作端文件）。所有 Bash 源码统一按托管文件预检后执行；语法错误不启动正文，运行时错误不会自动回滚。与 `bash -c` 不同，`$0` 和 `BASH_SOURCE` 指向临时脚本，不能依赖它们定位业务文件；确需 `-c` 语义时用 `run` 显式传 argv。协议复用 `bash.execute` 的 `mode=script`，回执 `tool_mode` 可能为 `script`，并非独立工具。原有在途操作只按原 ID 查询，不改写重发。
 
 默认等待到期后原命令继续运行，result.data.code=BACKGROUND，远端 execution_id 等于原 operation_id。使用 get(device_id, execution_id, timeout=0, bytes=200) 查询当前状态与输出尾部；timeout 可为0–300秒，只等待不取消。短 HTTP 请求组成等待，不将网络超时当作执行超时。提交不确定先 get_operation 原ID，禁止换ID重放。get 内部生成查询ID；遇到不确定保留返回的查询ID进行对账。

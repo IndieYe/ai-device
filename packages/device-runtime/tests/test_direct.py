@@ -65,7 +65,7 @@ async def test_local_mcp_offline(monkeypatch, tmp_path):
         ("read_text", {"path": "test"}),
     ]:
         result = await m.call_tool(name, {"device_id": "local", **params})
-        r = result[1] if isinstance(result, tuple) else json.loads(result[0].text)
+        r = _structured(result)
         assert r["state"] == "succeeded"
         if name == "bash" and "stdin" in params:
             assert r["result"]["data"]["output"] == params["stdin"]
@@ -240,6 +240,10 @@ async def test_large_local_output_and_expiry(tmp_path, monkeypatch):
 
 
 def _structured(result):
+    from mcp.types import CallToolResult
+
+    if isinstance(result, CallToolResult):
+        return result.structuredContent
     return result[1] if isinstance(result, tuple) else json.loads(result[0].text)
 
 
@@ -349,7 +353,7 @@ async def test_bash_preflight_and_large_source(tmp_path, monkeypatch):
 
     async def invoke(command):
         result = await mcp.call_tool("bash", {"device_id": "local", "command": command})
-        receipt = result[1] if isinstance(result, tuple) else json.loads(result[0].text)
+        receipt = _structured(result)
         return receipt["result"]["data"]
 
     error = await invoke("touch unintended\nif then")
@@ -384,3 +388,18 @@ async def test_local_requires_client_before_start_or_write(tmp_path, monkeypatch
     with pytest.raises(ImportError, match=r"ai-device\[client\]"):
         LocalExecutor(tmp_path, "test")
     assert not target.exists()
+
+
+@pytest.mark.parametrize("name", ["run", "bash"])
+@pytest.mark.parametrize("purpose", [None, "  ", "  检查命令退出状态  "])
+async def test_command_summary_on_failure(name, purpose, tmp_path, monkeypatch):
+    from device_runtime.mcp_server import create_mcp
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    args = {"argv": ["/bin/sh", "-c", "exit 7"]} if name == "run" else {"command": "exit 7"}
+    result = await create_mcp("", "").call_tool(
+        name, {"device_id": "local", "purpose": purpose, **args}
+    )
+    assert result.meta == {"summary": (purpose or "").strip() or f"device__{name}"}
+    assert result.structuredContent["result"]["data"]["exit_code"] == 7
+    assert json.loads(result.content[0].text) == result.structuredContent

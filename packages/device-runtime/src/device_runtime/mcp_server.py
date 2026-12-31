@@ -23,6 +23,8 @@ from .protocol import (
 )
 from .version import runtime_version
 
+PURPOSE_DESCRIPTION = "请用一句简短中文向用户说明本次命令的目的，不要包含凭证或敏感参数。"
+
 Target = Annotated[
     Identifier,
     Field(description="Explicit local for this host, otherwise a remote device ID; no fallback"),
@@ -136,21 +138,28 @@ def create_mcp(url: str, token: str):
             return await execute_local(op)
         return await remote().submit_and_wait(op)
 
-    async def execute(device_id, operation_id, arguments):
+    async def execute(name, device_id, operation_id, arguments) -> CallToolResult:
         if device_id == "local":
             try:
                 meta = mcp._mcp_server.request_context.meta
             except LookupError:  # Direct in-process calls have no MCP request.
                 meta = None
-            return await execute_local(
+            receipt = await execute_local(
                 make_operation(device_id, operation_id, "bash.execute", arguments),
                 shell_env=getattr(meta, "shell_env", None),
             )
-        if not operation_id:
-            raise ValueError("remote operation_id required")
-        return await remote().execute(device_id, operation_id, arguments)
+        else:
+            if not operation_id:
+                raise ValueError("remote operation_id required")
+            receipt = await remote().execute(device_id, operation_id, arguments)
+        result = operation_result(receipt)
+        purpose = (arguments["purpose"] or "").strip()
+        result.meta = {"summary": purpose or f"device__{name}"}
+        return result
 
-    @mcp.tool(annotations=action)
+    command_action = {**action, "summary_key": "purpose"}
+
+    @mcp.tool(annotations=command_action)
     async def run(
         device_id: Target,
         *,
@@ -161,14 +170,17 @@ def create_mcp(url: str, token: str):
         bytes: Annotated[int, Field(strict=True, ge=0, le=131072)] = 8192,
         timeout_behavior: Literal["background", "kill"] = "background",
         stdin: Annotated[str | None, Field(max_length=4 * MIB)] = None,
-        purpose: Annotated[str | None, Field(max_length=1000)] = None,
-    ) -> dict:
+        purpose: Annotated[
+            str | None, Field(max_length=1000, description=PURPOSE_DESCRIPTION)
+        ] = None,
+    ) -> CallToolResult:
         """Execute literal argv without implicit shell expansion on the explicit device. timeout is foreground wait; default continues in background.
 
         Local: up to 4096 argv items (256 KiB total), stdin 4 MiB. Remote: 256 items, 8192 characters each; keep operation_id for recovery; never replay uncertain execution under a new ID.
         Paths belong to device. Use get with the returned execution_id, not a PID.
         """
         return await execute(
+            "run",
             device_id,
             operation_id,
             {
@@ -183,7 +195,7 @@ def create_mcp(url: str, token: str):
             },
         )
 
-    @mcp.tool(annotations=action)
+    @mcp.tool(annotations=command_action)
     async def bash(
         device_id: Target,
         *,
@@ -194,14 +206,15 @@ def create_mcp(url: str, token: str):
         bytes: Annotated[int, Field(strict=True, ge=0, le=131072)] = 8192,
         timeout_behavior: Literal["background", "kill"] = "background",
         stdin: Annotated[str | None, Field(max_length=4 * MIB)] = None,
-        purpose: str | None = None,
-    ) -> dict:
+        purpose: Annotated[str | None, Field(description=PURPOSE_DESCRIPTION)] = None,
+    ) -> CallToolResult:
         """Run Bash commands or multiline code after bash -n, with separate optional stdin.
 
         Runs as a managed file, not bash -c. Use run for literal argv.
         Same device, timeout and background rules as run; query get with execution_id.
         """
         return await execute(
+            "bash",
             device_id,
             operation_id,
             {

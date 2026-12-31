@@ -71,6 +71,14 @@ async def test_advertised_tool_names_use_server_namespace():
         "read_image",
     }
     assert len(tools) == 10
+    for tool in tools:
+        key = getattr(tool.annotations, "summary_key", None)
+        if tool.name in {"run", "bash"}:
+            assert key == "purpose"
+            assert "中文" in tool.inputSchema["properties"][key]["description"]
+            assert key not in tool.inputSchema["required"]
+        else:
+            assert key is None
 
 
 async def test_stdio_run_integer_contract(tmp_path):
@@ -95,9 +103,18 @@ async def test_stdio_run_integer_contract(tmp_path):
                 ("bash", {"command": "pwd"}),
             ):
                 result = await session.call_tool(
-                    tool, {"device_id": "test-device", "operation_id": f"home-{tool}", **source}
+                    tool,
+                    {
+                        "device_id": "test-device",
+                        "operation_id": f"home-{tool}",
+                        "purpose": "查看默认目录",
+                        **source,
+                    },
                 )
                 assert not result.isError, result.content
+                assert result.meta == {"summary": "查看默认目录"}
+                assert result.structuredContent == json.loads(result.content[0].text)
+                assert calls[-1]["arguments"]["purpose"] == "查看默认目录"
                 assert calls[-1]["arguments"]["cwd"] is None
             base = {
                 "device_id": "test-device",
