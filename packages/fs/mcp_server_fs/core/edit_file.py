@@ -52,7 +52,7 @@ def edit_file(
         edit_payloads = [dict(edit) for edit in edits]
         file_path = validate_path(path)
         snapshot = read_snapshot(file_path)
-        content = snapshot.text()
+        content = snapshot.data.decode("utf-8")
 
         replacements = ((edit["oldText"], edit["newText"]) for edit in edit_payloads)
         try:
@@ -92,7 +92,7 @@ def edit_file(
             temp_dir=temp_dir,
             diff_text=diff_text,
             summary={
-                "files_updated": 1,
+                "files_updated": int(modified_content != content),
                 "edits_applied": len(edits),
             },
             operations=[
@@ -104,7 +104,7 @@ def edit_file(
                 }
             ],
         )
-        if not dry_run:
+        if not dry_run and modified_content != content:
             response["warnings"] = commit_changes(
                 {file_path: Change(snapshot, modified_content.encode("utf-8"))}
             )

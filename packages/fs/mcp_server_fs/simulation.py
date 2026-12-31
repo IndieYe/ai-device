@@ -1,5 +1,6 @@
 """Pure text editing for existing files. No file I/O or commits."""
 
+import re
 from collections.abc import Iterable
 from typing import Literal
 
@@ -21,6 +22,40 @@ class SimulationError(ValueError):
         self.details = details or {}
 
 
+def _logical(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _raw_offset(content: str, index: int) -> int:
+    # Each CRLF before a logical boundary takes one extra character on disk.
+    for pair in re.finditer(r"\r\n", content):
+        if pair.start() >= index:
+            break
+        index += 1
+    return index
+
+
+_ENDING = re.compile(r"\r\n|\r|\n")
+
+
+def _splice(content: str, start: int, end: int, text: str) -> str:
+    # Reuse replaced separators in order. Extra LF inherits the local style;
+    # explicitly supplied CRLF and CR remain literal.
+    if "\n" in text and "\r" in content:
+        replaced = _ENDING.finditer(content, start, end)
+        nearby = _ENDING.search(content, start) or _ENDING.search(content)
+        fallback = nearby.group() if nearby else "\n"
+
+        def separator(match: re.Match[str]) -> str:
+            previous = next(replaced, None)
+            if match.group() != "\n":
+                return match.group()
+            return previous.group() if previous else fallback
+
+        text = _ENDING.sub(separator, text)
+    return content[:start] + text + content[end:]
+
+
 def simulate_edits(
     content: str,
     replacements: Iterable[tuple[str, str]],
@@ -33,14 +68,24 @@ def simulate_edits(
             raise SimulationError(index, "empty")
         try:
             match = find_unique_match(
-                content, old, allow_missing_final_newline=allow_missing_final_newline
+                content if allow_missing_final_newline else _logical(content),
+                old if allow_missing_final_newline else _logical(old),
+                allow_missing_final_newline=allow_missing_final_newline,
             )
         except AmbiguousMatchError as exc:
             raise SimulationError(index, "ambiguous", exc.details) from exc
         if match is None:
             raise SimulationError(index, "missing")
         # A patch can consume one fewer character than len(old) at EOF.
-        content = content[: match.index] + new + content[match.index + match.length :]
+        if allow_missing_final_newline:
+            # Patch execution owns its own newline policy.
+            content = (
+                content[: match.index] + new + content[match.index + match.length :]
+            )
+        elif old != new:
+            start = _raw_offset(content, match.index)
+            end = _raw_offset(content, match.index + match.length)
+            content = _splice(content, start, end, new)
     return content
 
 
@@ -77,10 +122,12 @@ def simulate_insert(
         anchor = before if before is not None else after
         if not anchor:
             raise ValueError(f"{insertion_mode} anchor must not be empty")
-        match = find_unique_match(content, anchor)
+        match = find_unique_match(_logical(content), _logical(anchor))
         if match is None:
             raise ValueError(f"{insertion_mode} anchor not found")
         insertion_index = match.index + (match.length if after is not None else 0)
 
-    modified_content = content[:insertion_index] + text + content[insertion_index:]
+        insertion_index = _raw_offset(content, insertion_index)
+
+    modified_content = _splice(content, insertion_index, insertion_index, text)
     return modified_content, insertion_mode

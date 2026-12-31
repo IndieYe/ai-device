@@ -106,9 +106,10 @@ MCP 请求被取消时，服务停止等待该请求并保持连接可用；已�
 
 ### 核心工具
 
-- `read_file(path, type="chars", offset=0, limit=null, direction="forward", max_chars=10000)` - 读取 UTF-8 文本文件；`type` 可选 `chars` / `lines`，`limit=null` 表示读取剩余范围；`offset` / `limit` 不得为负，`limit=0` 或偏移超出范围返回空内容。反向偏移从末尾计算，返回内容保持原顺序；按行返回真实 1-based `line_range`，空范围为 `null`
+- `read_file(path, type="chars", offset=0, limit=null, direction="forward", max_chars=10000)` - 读取 UTF-8 文本文件；`type` 可选 `chars` / `lines`，`limit=null` 表示读取剩余范围；`offset` / `limit` 不得为负，`limit=0` 或偏移超出范围返回空内容。反向偏移从末尾计算，返回内容保持原顺序；超过 `max_chars` 时正向保留选区开头、反向保留选区末尾，范围统计仍表示截断前的选区；按行返回真实 1-based `line_range`，空范围为 `null`
 - `read_image(path, max_bytes=5242880)` - 读取服务所在机器上的图片并返回标准 MCP 图片内容；支持 PNG、JPEG、静态 WebP，按真实文件内容识别格式；单图默认及硬上限均为 5 MB，最多 4000 万像素，不支持动画图片
 - `write_file(path, content)` - 创建/覆盖文件（原子写入）；适合新建文件或整文件重写，返回精简元数据
+- `edit_file` / `insert_file` 按读取时的逻辑换行匹配，不改写范围外的换行。替换中的 LF 依次沿用原范围的换行，新增 LF 参考当前位置之后的首个换行（没有则参考文件首个），显式 CRLF 或 CR 原样写入。最终内容未变时不写盘。
 - `edit_file(path, edits, dry_run=false, include_diff=false)` - 基于文本精确匹配的编辑；默认直接写入，仅在 `include_diff=true` 时返回 diff，建议只在预览或调试时开启
 - `insert_file(path, text, line=null, before=null, after=null, at_end=false, dry_run=false, include_diff=false)` - 按行号、锚点或文件末尾插入文本；锚点必须非空且唯一精确匹配（含重叠），重复时返回 `AMBIGUOUS_MATCH` 和 `match_lines`，不写入；`line` / `before` / `after` / `at_end` 必须且只能提供一种定位方式，仅在 `include_diff=true` 时返回 diff，建议只在预览或调试时开启。注意：`after` 是“插在匹配字符串之后”，不会自动跳过该行原有换行符；如果目标是“插到下一行”，请把换行包含进 `after` 锚点，或改用 `line` / `before`
 

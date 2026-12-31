@@ -27,11 +27,11 @@ def test_reject_invalid_anchor(tmp_path, mode, preview, anchor, lines):
 @pytest.mark.parametrize(
     ("position", "expected"),
     [
-        ({"line": 1}, "!ab\n"),
-        ({"line": 2}, "ab\n!"),
-        ({"before": "ab"}, "!ab\n"),
-        ({"after": "ab"}, "ab!\n"),
-        ({"at_end": True}, "ab\n!"),
+        ({"line": 1}, "!ab\r\n"),
+        ({"line": 2}, "ab\r\n!"),
+        ({"before": "ab"}, "!ab\r\n"),
+        ({"after": "ab"}, "ab!\r\n"),
+        ({"at_end": True}, "ab\r\n!"),
     ],
 )
 def test_preview_matches_commit(tmp_path, position, expected):

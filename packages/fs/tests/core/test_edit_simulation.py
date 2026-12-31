@@ -22,7 +22,8 @@ def test_later_step_consumes_new_text_then_deletes_it(tmp_path, tool, dry_run):
             dry_run=dry_run,
         )
     assert result.data["success"]
-    assert target.read_bytes() == (b"A\r\nB\r\n" if dry_run else b"B\n")
+    expected = b"B\r\n" if tool == "edit" else b"B\n"
+    assert target.read_bytes() == (b"A\r\nB\r\n" if dry_run else expected)
 
 
 @pytest.mark.parametrize("dry_run", [False, True])

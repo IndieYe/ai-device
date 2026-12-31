@@ -65,7 +65,7 @@ def insert_file(
     try:
         file_path = validate_path(path)
         snapshot = read_snapshot(file_path)
-        content = snapshot.text()
+        content = snapshot.data.decode("utf-8")
         modified_content, insertion_mode = simulate_insert(
             content, text, line=line, before=before, after=after, at_end=at_end
         )
@@ -87,7 +87,7 @@ def insert_file(
             temp_dir=temp_dir,
             diff_text=diff_text,
             summary={
-                "files_updated": 1,
+                "files_updated": int(modified_content != content),
                 "insertions_applied": 1,
                 "inserted_chars": len(text),
             },
@@ -101,7 +101,7 @@ def insert_file(
                 }
             ],
         )
-        if not dry_run:
+        if not dry_run and modified_content != content:
             response["warnings"] = commit_changes(
                 {file_path: Change(snapshot, modified_content.encode("utf-8"))}
             )

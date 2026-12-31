@@ -144,7 +144,9 @@ def read_file(
             result["chars_read"] = len(content)
 
         if len(content) > max_chars:
-            result["content"] = content[:max_chars]
+            result["content"] = (
+                content[-max_chars:] if direction == "backward" else content[:max_chars]
+            )
             result["truncated"] = True
             result["total_content_chars"] = len(content)
             result["returned_chars"] = max_chars
