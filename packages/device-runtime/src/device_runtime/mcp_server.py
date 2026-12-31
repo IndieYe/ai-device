@@ -23,7 +23,7 @@ from .protocol import (
 )
 from .version import runtime_version
 
-PURPOSE_DESCRIPTION = "请用一句简短中文向用户说明本次命令的目的，不要包含凭证或敏感参数。"
+PURPOSE_DESCRIPTION = "用中文短语概括主要目的，默认 4–10 字，如“检查服务状态”。不写步骤、凭证或敏感参数。"
 
 Target = Annotated[
     Identifier,
