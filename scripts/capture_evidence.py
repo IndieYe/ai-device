@@ -9,6 +9,8 @@ import zipfile
 from importlib import metadata
 from pathlib import Path
 
+from verify_delivery import check_mcp_tools
+
 ROOT = Path(__file__).resolve().parents[1]
 PROJECTS = {"ai-device", "ai-device-bash", "ai-device-fs"}
 
@@ -70,6 +72,7 @@ def validate_candidate(root):
         or not all(v is True for v in delivery["lifecycle"].values())
     ):
         raise ValueError("incomplete or failed delivery report")
+    check_mcp_tools(delivery.get("mcp_tools", []))
     if not artifact.get("scope") or not artifact.get("python"):
         raise ValueError("incomplete artifact report")
     return hashes

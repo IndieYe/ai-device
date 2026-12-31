@@ -66,84 +66,23 @@ macOS 使用系统版本，架构来自客户端运行环境。采集不到的�
 
 ### 发布规则
 
-发布不同 Device 代码时递增唯一的 `__version__`（PEP 440，例如 `0.2.1`），构建新 wheel；
-不以同名同版本文件覆盖旧发布制品。交付 `release_version` 可独立标识整套包，
-`bundle_sha256` 标识准确制品，二者均不冒充某个进程的组件运行版本。
-新增 Device 版本须验证持久状态契约，并按验证结果维护 `lifecycle.AUDITED_STATE_FORMATS`；
-只有变更数据格式时才需登记新格式号。
-0.2.1 未更改持久格式，沿用格式 1。版本上报不表示回退或数据恢复自动安全。
+不同 Device 代码使用唯一的 `__version__`（PEP 440），不覆盖已发布的同版本文件。版本查询不会下载、部署、停止或重启服务，也不能证明持久数据可安全回退。
 
-本功能只识别和查询版本，不探测发布源、不自动判断“最新”、不自动下载、部署、停止或重启。
+## 安装与升级边界
 
-## 安装与边界
+Python >=3.13。Device **0.3.8** 的 `client` extra 精确依赖 `ai-device-bash==0.2.1` 和 `ai-device-fs==0.2.2`。客户端直接调用两套执行核心，**不启动独立 Bash / FS MCP 服务**；这两个旧服务已废弃。新接入只配置 `device-mcp`。
 
-Python >=3.13，依赖/测试只用 `uv`。仓库候选组合为 Device **0.3.7** / Bash **0.2.1** / FS **0.2.1**，尚未发布；Device 的 `client` extra 显式声明两份核心的精确版本。独立中心使用 `server`，独立 stdio MCP 使用 `mcp`；这两个角色不安装 Bash/FS。客户端默认包不含 MCP 服务器，FS 的图片核心依赖 Pillow。
+| 使用场景 | 安装组合 |
+| --- | --- |
+| 仅连接远端中心的 MCP / CLI | `ai-device[mcp]` / `ai-device[ops]` |
+| 操作端还需本机直连 | `ai-device[mcp,client]` / `ai-device[ops,client]` |
+| 独立中心 / Python 客户端 | `ai-device[server]` / `ai-device[client]` |
 
-正式交付必须使用 bundle 中带来源与 Hash 的准确三份 wheel；不要仅凭同名 PyPI 版本判断 core API 可用。三包尚未远程发布，bundle 提供准确制品，第三方依赖允许联网。
+从 0.3.7 迁移时注意：
 
-Mac 用户按 [交付文档的顺序流程](../../docs/archive/device-delivery.md) 操作：受控获取/校验准确 bundle → 无源码三角色安装 → 环境配对 → 稳定 run/stdio 配置 → 诊断 → 同 bundle 重建 → 软件切换/回退 → 停机备份与全新同身份恢复。该页是命令与失败出口的统一入口，不以迁移当前试用为验收前提。
-
-## 版本化交付包与独立实例（Mac）
-
-`bundle build/inspect` 构建、校验格式 `2` 的三包制品与角色契约；`instance install/rebuild` 执行角色安装与同版本环境重建。不会自动迁移现有实例或启动服务。格式 `1` 的早期构建验证包须由原制品重新构建，不能作为本安装器输入。
-
-```bash
-# 没有源码 checkout 也能用 bundle 内 Device wheel 引导安装
-BUNDLE=/absolute/bundle
-ROOT=/absolute/new-instance
-DEVICE_WHEEL="$BUNDLE/wheels/ai_device-0.2.0-py3-none-any.whl"
-uv run --no-project --python 3.13 --with "$DEVICE_WHEEL" python -I -m device_runtime.cli \
-  instance install --bundle "$BUNDLE" --instance-id isolated-mac --root "$ROOT" \
-  --role center --role mcp --role client --server-url http://127.0.0.1:28765 --port 28765
-
-# 单角色可独立安装；只有中心不需要 --server-url。
-# 使用稳定入口启动；凭证由当前环境提供，不能放进命令参数。
-"$ROOT/run" center
-"$ROOT/run" client
-"$ROOT/run" mcp
-
-# 用户先停止该实例，确认持久数据完整。缺失 venv 时仍由准确 wheel 引导：
-uv run --no-project --python 3.13 --with "$DEVICE_WHEEL" python -I -m device_runtime.cli \
-  instance rebuild --root "$ROOT" --bundle "$BUNDLE"
-```
-
-`--root` 默认 `~/.device-runtime/instances/<instance-id>`，自定义路径可含空格。安装拒绝所有已存在目标（包括空目录）；失败候选保留而不激活，不自动删除。实例的 `config/roles.json`、`instance.json`、`state/<role>/`（journal/任务/输出）与 `releases/` 分离。启动配置存 URL/端口/设备 ID 及可选的客户端并发上限，凭证仍由环境提供。稳定 `run` 读取 `active.json`，保持运行租约并转发终止信号；重建会拒绝经该入口启动的运行实例，但不能发现用户绕过入口启动的进程。
-
-重建只接受完全相同的 bundle，准备新目录后原子切换指针；不覆盖任何旧环境或持久数据、不重放操作、不接管旧进程。rebuild 没有 `--stopped` 参数，但仍须用户确认全部角色及直接启动进程停机。缺失持久目录必须恢复备份，不能用重建制造空数据代替。
-
-稳定 run 的 shebang 是 `#!/usr/bin/env python3`，调用方 PATH 须有可用的 python3 标准库解释器；角色 venv 要求 Python >=3.13，uv 准备角色环境不等于设置了宿主 PATH。AI command 固定为绝对 `<root>/run`、args 单独为 `["mcp"]`，根路径可含空格，不拼 shell 字符串、不依赖 release 内 Python。软件切换、回退、同版本重建不改 AI 路径；恢复到新 root 才更新根路径。首期不承诺无 Python、launchd 或开机自启。
-
-AI Assistant 的顶层配置是 `mcp-servers`，含新增字段的 Core 可声明 `inherit_env: ["DEVICE_RUNTIME_ADMIN_TOKEN"]`，仅在 stdio 建连时从实际宿主进程环境供给；名单不存值、缺/空变量在 spawn 前拒绝，不与字面量 env 同 key 并存。旧 Core 不能仅靠写该字段获得支持，也不展开 `${VAR}`。完整可用 JSON 与标准 MCP SDK 内存参数示例见 [交付文档](../../docs/archive/device-delivery.md)；不将真凭证写入 roles/config、日志或聊天，不更改真实主服务来完成开发验收。
-
-### 诊断、停机切换与备份恢复
-
-以下使用包含生命周期功能的准确 Device wheel 安装出的 `device-runtime`；活动环境损坏或没有源码时，使用交付文档的 `uv run --no-project --with <准确wheel>` 引导方式。
-
-```bash
-device-runtime instance inspect --root "$ROOT"
-# 可选认证只读中心GET，总超时10秒；token仅从环境读取，不提交operation。
-device-runtime instance inspect --root "$ROOT" --health-url http://127.0.0.1:28765
-
-# 用户先停止该实例的全部进程（包括绕过run的直接启动）；程序本身不停止进程。
-device-runtime instance prepare --root "$ROOT" --bundle /absolute/new-bundle --stopped
-# 使用prepare返回的release ID；准备本身不切换。
-device-runtime instance activate --root "$ROOT" --release '<candidate-release-id>' --stopped
-device-runtime instance rollback --root "$ROOT" --release '<previous-release-id>' --stopped
-
-device-runtime instance backup --root "$ROOT" --destination /absolute/new-backup --stopped
-device-runtime instance restore --backup /absolute/new-backup --destination /absolute/new-restored-instance
-```
-
-- 诊断分开报告安装完整性、持久布局、环境可用性、租约占用和未检查/健康/不可用的在线状态；不会修复或创建journal、任务或锁文件。在线探测只证明中心认证GET可用，不证明client/MCP或旧任务健康。
-- 准备、切换、回退和备份均要求停机确认与独占租约。准备绑定原活动指针、身份与角色配置，切换时拒绝陈旧候选；失败候选保留，不自动清理。
-- 首期仅确认 Device `0.2.0` 的state格式1兼容域；允许不同release/bundle指纹，但未来Device版本需明确验证兼容性后才能加入。无数据schema迁移；软件回退只切指针，保留后来journal/config/任务输出。
-- 完成备份包含原身份、全部config/state及SQLite WAL/SHM、稳定入口和准确bundle，不依赖旧venv。正式operations/tasks数据库即使magic损坏或为空也不能跳过检查；普通非SQLite输出仍按字节保留。恢复只允许不存在的新隔离目标，保留持久字节和原URL/端口/device_id，重建角色环境后发布指针，不启动或重放。
-- 旧任务journal的绝对output_path不改写：备份清单携带按任务引用生成的受管输出映射，恢复写入私有`task-output-map.json`并将其Hash绑定到active。输出接口只读恢复副本，不fallback至原实例；映射随软件切换/回退/重建保留，后续备份/恢复继续传递。缺失映射或本地输出、外部非受管旧路径均不可用。早期试验备份缺少映射时需重新停机备份。
-- 恢复映射是实例的必需运行元数据：目标client环境必须实际声明`device_runtime.tasks.SUPPORTED_OUTPUT_MAP_FORMATS`包含格式`1`。prepare/切换/回退/重建与首次恢复均在发布前探测；缺模块、未声明或不支持均拒绝，保持原active和持久字节。inspect将这类活动环境判为不可用，不只检查map Hash是否保留。支持依据来自目标解释器的实际模块，不从包版本或release标签推断；不带恢复映射的正常实例不受此门禁限制。
-- 环境复核按角色server/mcp/client启用extra，并沿依赖边递归传播extra、检查基础marker；不启用无关可选extra。缺失uvicorn等必需依赖时诊断不可用，安装/重建/切换/回退拒绝发布。
-- 恢复的是**同身份实例**：用户必须避免与原在线实例同时运行。备份可能包含敏感数据，使用私有权限并妥善保管；损坏/未完成备份不可恢复。
-
-详细说明与无源码命令见 [`docs/archive/device-delivery.md`](../../docs/archive/device-delivery.md)。源码测试通过不等于准确制品验收或整体验收完成；现有试用实例不自动迁移。
+- Device MCP 的 `read_file` 改为 `read_text`；CLI 仍为 `read-file`。独立脚本入口并入 `bash`，使用 `command`，而不是 `script`。
+- 不再提供专用插入操作。用 `edit_file` 替换唯一上下文，或用 `bash` 搭配独立 stdin 追加。`>>` 可能创建不存在的文件，没有编辑预演或唯一匹配保护。
+- 旧的 `device-runtime bundle`、`instance` 和 `upgrade` 命令已移除。客户端安装和更新见下文“客户端完整包交付”；PyPI 安装不会迁移旧实例、修改真实配置或替换运行中的服务。
 
 ## 配对与信任
 
@@ -329,7 +268,7 @@ DEB 与 RPM 尚无签名支持。
 
 ### CentOS 7 固定依赖
 
-标准 `bundle build` 与 `instance install/prepare/rebuild` 支持 `--dependency-dir`。完整本地 wheel 清单、v3 快照、无索引安装、解释器前置条件和构建验收限制见 [Device交付说明](../../docs/archive/device-delivery.md#centos-7-的本地依赖交付)。旧 v2 bundle 继续可用；不通过临时 uv 包装器或取消 UV 环境过滤实现。
+使用面向目标系统构建的 RPM，参见 [Linux 客户端安装升级指南](https://github.com/IndieYe/ai-device/blob/main/docs/guide/client-native-linux-guide.md)。不要套用旧版 bundle 的离线安装步骤。
 
 ### get 等待截止与查询回执
 
@@ -337,4 +276,4 @@ DEB 与 RPM 尚无签名支持。
 
 ## 非兼容交付边界
 
-旧执行动作及命令已移除，不提供别名、协议转换或旧任务查询兼容。历史 journal 和输出文件不会被删除；可通过操作回执审计和受支持的设备文件读取检查保留数据。修改启动脚本的版本不承诺旧实例原地升级；旧 `run` 与当前模板不一致时标准生命周期入口会拒绝。新安装与当前模板实例的重建/切换仍受现有校验保护，不应手工覆盖真实实例来绕过检查。
+旧执行动作及命令已移除，不提供别名、协议转换或旧任务查询兼容。历史 journal 和输出文件不会被删除；可通过操作回执审计和受支持的设备文件读取检查保留数据。旧实例不承诺原地升级；保留旧包和备份，不手工覆盖实例目录。

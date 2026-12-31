@@ -4,13 +4,13 @@
 
 ## 三个包
 
-| 目录 | Distribution | Python import | 命令 |
+| 目录 | Distribution | Python import | 用途 / 命令 |
 | --- | --- | --- | --- |
-| packages/bash | ai-device-bash | mcp_server_bash | mcp-server-bash |
-| packages/fs | ai-device-fs | mcp_server_fs | mcp-server-fs |
+| packages/bash | ai-device-bash | mcp_server_bash | 命令执行核心（独立 MCP 已废弃） |
+| packages/fs | ai-device-fs | mcp_server_fs | 文件操作核心（独立 MCP 已废弃） |
 | packages/device-runtime | ai-device | device_runtime | device-runtime / device-mcp |
 
-三个包已发布到 PyPI：ai-device-bash 0.2.0、ai-device-fs 0.2.0、ai-device 0.2.2。仓库中的 `ai-device` 的 `client` extra 必须精确 pin 另两个包各自的版本，版本号不必相同；持久状态格式按 `lifecycle.AUDITED_STATE_FORMATS` 审计，只有变更数据格式时才需登记新格式号。`tests/test_release_version_consistency.py` 会在漏改时报错。不要安装同名旧包代替本仓准确制品。
+**三个 Python 包，一个推荐的 MCP 入口**：运行 `device-mcp`。仅访问远端安装 `ai-device[mcp]`，本机直连使用 `ai-device[mcp,client]`。`client` 直接调用两套核心，不要求另启服务。版本组合与升级注意事项见 [Device 安装与升级边界](packages/device-runtime/README.md#安装与升级边界)。`tests/test_release_version_consistency.py` 核对两份核心的精确版本约束；仓库版本不代表已经上架。
 
 ## 开发
 
@@ -25,7 +25,7 @@ uv run --no-sync python scripts/verify_artifacts.py --fs-python 3.10
 
 三包测试分别运行，避免配置及测试包互相污染。`verify_artifacts.py` 从 sdist 在临时目录重建 wheel、使用独立 venv 检查 base/MCP 包，并在源码目录之外对安装制品运行 Device 测试。测试不连接真实设备。
 
-Bash/FS 的 MCP 服务使用各自的 `[mcp]` extra；Device extras 为 client、server、ops、mcp。FS 核心保留 Python >=3.10 声明，workspace 开发环境使用 >=3.13；具体验证范围见实施记录，不代表全平台支持承诺。
+Bash/FS 的独立 `[mcp]` 仅用于旧接入兼容测试；Device extras 为 client、server、ops、mcp。FS 核心保留 Python >=3.10 声明，workspace 开发环境使用 >=3.13；具体验证范围见实施记录，不代表全平台支持承诺。
 
 ## 文档
 
@@ -46,7 +46,7 @@ Bash/FS 的 MCP 服务使用各自的 `[mcp]` extra；Device extras 为 client�
 - [需求和验收](docs/requirements/ai-device-monorepo-migration.md)
 - [实施状态与验证边界](docs/development/implementation-status.md)
 - [阶段C验收矩阵](docs/development/stage-c-acceptance.md)
-- [D1本地发布准备与外部门禁](docs/development/release-preparation.md)
+- [PyPI 发布范围与外部门禁](docs/development/release-preparation.md)
 - [来源文件清单](docs/source-manifest.json)
 - [第三方许可补充资料与再分发边界](docs/third-party-licenses/README.md)
 - [Device 使用](packages/device-runtime/README.md)
@@ -54,6 +54,6 @@ Bash/FS 的 MCP 服务使用各自的 `[mcp]` extra；Device extras 为 client�
 - [FS 使用](packages/fs/README.md)
 - [Agent 操作技能](skills/device-operations/SKILL.md)
 
-MIT。第三方依赖按各自许可使用；完整第三方声明与对外发布审查仍须在发布前收口。`test.yml` 在 push/PR 运行测试与构建，不包含上传步骤；PyPI 发布由 `release.yml` 手动触发并逐包经过 Environment 审批，不会因 push 自动发布。详见 [D1本地发布准备](docs/development/release-preparation.md)。
+MIT。第三方依赖按各自许可使用；完整第三方声明与对外发布审查仍须在发布前收口。`test.yml` 在 push/PR 运行测试与构建，不包含上传步骤；PyPI 发布由 `release.yml` 手动触发并逐包经过 Environment 审批，不会因 push 自动发布。详见 [发布范围与审批](docs/development/release-preparation.md)。
 
 - [本机 Operator 稳定入口与发布清单（待部署）](docs/archive/operator-release.md)

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from capture_evidence import validate_candidate
 
+# Dependency order: the groups before the next upload must already match PyPI.
 GROUPS = {"bash": "ai-device-bash", "fs": "ai-device-fs", "device": "ai-device"}
 
 
@@ -57,13 +58,43 @@ def check_files(target, *, attestations_for=None):
     return manifest
 
 
-def check_public(target, group):
-    manifest = check_files(target, attestations_for=group)
+def group_version(manifest, group):
+    (wheel,) = (
+        Path(n).name
+        for n in manifest
+        if n.startswith(group + "/") and n.endswith(".whl")
+    )
+    return wheel.split("-")[1]
+
+
+def preflight(target, first):
+    """Check all dependencies and all pending versions before publishing anything."""
+    manifest = check_files(target)
+    groups = list(GROUPS)
+    start = groups.index(first)
+    for group in groups[:start]:
+        check_public(target, group, after_upload=False)
+    for group in groups[start:]:
+        project = GROUPS[group]
+        version = group_version(manifest, group)
+        url = f"https://pypi.org/pypi/{project}/{version}/json"
+        try:
+            with urllib.request.urlopen(url, timeout=20):
+                raise ValueError(
+                    f"{project} {version} already exists; stop and reconcile"
+                )
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                raise
+        print(f"Confirmed absent: {project} {version}")
+
+
+def check_public(target, group, *, after_upload=True):
+    manifest = check_files(target, attestations_for=group if after_upload else None)
     files = {Path(n).name: h for n, h in manifest.items() if n.startswith(group + "/")}
-    wheel = next(n for n in files if n.endswith(".whl"))
-    version = wheel.split("-")[1]
+    version = group_version(manifest, group)
     url = f"https://pypi.org/pypi/{GROUPS[group]}/{version}/json"
-    # Only repeat read-only queries. Unknown upload results require human reconciliation.
+    # Only wait for propagation immediately after an upload, never for reused files.
     deadline = time.monotonic() + 300
     while True:
         try:
@@ -86,14 +117,14 @@ def check_public(target, group):
             print(f"Public hashes and downloads verified: {GROUPS[group]} {version}")
             return
         except urllib.error.HTTPError as error:
-            if error.code != 404 or time.monotonic() >= deadline:
+            if not after_upload or error.code != 404 or time.monotonic() >= deadline:
                 raise
             time.sleep(10)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["stage", "check", "public"])
+    parser.add_argument("action", choices=["stage", "check", "preflight", "public"])
     parser.add_argument("--directory", type=Path, default=Path("release"))
     parser.add_argument("--group", choices=list(GROUPS))
     args = parser.parse_args()
@@ -101,9 +132,11 @@ def main():
         stage(Path(__file__).resolve().parents[1], args.directory)
     elif args.action == "check":
         check_files(args.directory)
+    elif args.group is None:
+        parser.error(f"{args.action} requires --group")
+    elif args.action == "preflight":
+        preflight(args.directory, args.group)
     else:
-        if args.group is None:
-            parser.error("public requires --group")
         check_public(args.directory, args.group)
 
 

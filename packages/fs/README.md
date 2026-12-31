@@ -1,8 +1,8 @@
-# Filesystem MCP Server
+# ai-device-fs 文件执行核心
 
-本包已迁入 ai-device 单仓库；distribution 已改名，Python import 和命令保持不变。当前仅本地构建，未发布；MCP 仍为可选 extra。
+`ai-device[client]` 直接使用 `mcp_server_fs.core`，不需要启动独立服务。独立 FS MCP 服务已废弃，仅保留兼容入口；新接入请使用 [Device MCP](https://github.com/IndieYe/ai-device/tree/main/packages/device-runtime)，本机操作安装 `ai-device[mcp,client]`。
 
-基于 FastMCP 3.1.0 的文件系统 MCP 服务器，提供安全的文件系统访问能力。
+从 0.2.1 升级：不再提供插入接口，改用带唯一上下文的编辑；补丁保留在核心和 Device 本机 CLI，不再注册为 MCP 工具。下方独立服务配置仅供旧部署迁移时参考。
 
 ## 功能特性
 
@@ -15,7 +15,7 @@
 
 Python >= 3.10。默认安装只包含本地执行核心及 Pillow；运行 MCP 服务需启用 `mcp` extra（FastMCP >= 3.1.0）。
 
-## 快速开始
+## 旧版独立 MCP 服务（已废弃）
 
 ### 安装运行
 
@@ -42,11 +42,11 @@ MCP_TEMP_DIR=~/.mcp-server-fs  # 临时文件目录
 
 兼容入口说明：
 
-- 推荐入口：`python -m mcp_server_fs`
+- 模块入口：`python -m mcp_server_fs`
 - 脚本入口：`mcp-server-fs`
 - 根目录 `main.py` 仍可运行，但仅作为兼容入口保留；新增代码不要再依赖它导出的内部 helper 或公共工具函数
 
-## 客户端集成
+## 旧版独立服务的客户端配置
 
 ### Claude Desktop / Kiro（stdio）
 
@@ -90,7 +90,7 @@ async function callTool(toolName, args) {
 callTool('read_file', { path: '/path/to/file.txt' });
 ```
 
-## 可用工具
+## 旧版独立服务的可用工具
 
 文本编辑工具返回结构化 JSON。`read_image` 成功时返回简短文本、标准 MCP `ImageContent` 和不含 Base64 的图片元数据；失败时返回稳定的 `error.code + error.message + error.details` 结构。
 

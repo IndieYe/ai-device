@@ -34,6 +34,18 @@ def candidate(tmp_path):
     delivery = {
         "artifacts": hashes,
         "minimal_roles": {key: {} for key in ["client", "center", "mcp", "ops"]},
+        "mcp_tools": [
+            "get_version",
+            "list_devices",
+            "get_operation",
+            "run",
+            "bash",
+            "get",
+            "read_text",
+            "write_file",
+            "edit_file",
+            "read_image",
+        ],
         "lifecycle": dict.fromkeys(
             [
                 "center_http",
@@ -57,6 +69,25 @@ def candidate(tmp_path):
 def test_valid_candidate(tmp_path):
     expected = candidate(tmp_path)
     assert evidence.validate_candidate(tmp_path) == expected
+
+
+@pytest.mark.parametrize("change", ["omitted", "renamed", "legacy", "duplicate"])
+def test_evidence_requires_exact_mcp_directory(tmp_path, change):
+    candidate(tmp_path)
+    path = tmp_path / "artifacts/delivery-verification.json"
+    report = json.loads(path.read_text())
+    names = report["mcp_tools"]
+    if change == "omitted":
+        del report["mcp_tools"]
+    elif change == "renamed":
+        names[names.index("read_text")] = "read_file"
+    elif change == "legacy":
+        names.extend(["insert_file", "script"])
+    else:
+        names.append("bash")
+    path.write_text(json.dumps(report))
+    with pytest.raises(ValueError, match="unexpected Device MCP tool list"):
+        evidence.validate_candidate(tmp_path)
 
 
 @pytest.mark.parametrize(

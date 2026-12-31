@@ -2,8 +2,8 @@
 license = "MIT"
 license-files = ["LICENSE"]
 name = "ai-device-fs"
-version = "0.2.1"
-description = "MCP filesystem server using FastMCP"
+version = "0.2.2"
+description = "Filesystem core for ai-device with a deprecated standalone MCP server"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [

@@ -26,6 +26,25 @@ ROLE_EXTRAS = {
 }
 
 
+EXPECTED_MCP_TOOLS = {
+    "get_version",
+    "list_devices",
+    "get_operation",
+    "run",
+    "bash",
+    "get",
+    "read_text",
+    "write_file",
+    "edit_file",
+    "read_image",
+}
+
+
+def check_mcp_tools(names):
+    if sorted(names) != sorted(EXPECTED_MCP_TOOLS):
+        raise ValueError(f"unexpected Device MCP tool list: {names!r}")
+
+
 def cleanup_process(process, grace=5):
     """Reap only our start_new_session process group, including descendants."""
     for signum in (signal.SIGTERM, signal.SIGKILL):
@@ -207,7 +226,7 @@ def main():
                 mcp_bin = venvs["mcp"] / "bin/device-mcp"
                 probe = work / "mcp_probe.py"
                 probe.write_text(
-                    """import asyncio, os, sys
+                    """import asyncio, json, os, sys
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 async def main():
@@ -216,10 +235,10 @@ async def main():
         async with ClientSession(read, write) as session:
             await session.initialize()
             tools = await session.list_tools()
-            assert len(tools.tools) == 12
             result = await session.call_tool("list_devices", {})
-            assert "acceptance-only" in str(result)
-            print("mcp-device-list-ok")
+            if result.isError or "acceptance-only" not in str(result):
+                raise RuntimeError("temporary device missing from MCP response")
+            print(json.dumps([tool.name for tool in tools.tools]))
 asyncio.run(main())
 """
                 )
@@ -229,7 +248,9 @@ asyncio.run(main())
                     "DEVICE_RUNTIME_ADMIN_TOKEN": admin_token,
                 }
                 output = execute([str(mcp_python), "-I", str(probe), str(mcp_bin)], work, mcp_env)
-                assert "mcp-device-list-ok" in output
+                names = json.loads(output)
+                check_mcp_tools(names)
+                report["mcp_tools"] = sorted(names)
                 report["lifecycle"]["mcp_list_devices"] = True
             finally:
                 cleanup_process(client)
