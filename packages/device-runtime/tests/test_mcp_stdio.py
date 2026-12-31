@@ -70,10 +70,9 @@ async def test_advertised_tool_names_use_server_namespace():
         "write_file",
         "edit_file",
         "insert_file",
-        "apply_patch",
         "read_image",
     }
-    assert len(tools) == 13
+    assert len(tools) == 12
 
 
 async def test_stdio_run_integer_contract(tmp_path):

@@ -10,7 +10,7 @@
 
 本机命令与文件参数使用独立校验，远端仍遵守原协议（整包 512 KiB，argv 256 项、单项 8192 字符）。本机 argv 最多 4096 项、合计 256 KiB；stdin 4 MiB，非空脚本和 Bash 命令 1 MiB。实际进程参数仍受操作系统限制，大段脚本优先 script。写入和插入最多 4194304 字符；批量替换 1024 项、单段 1048576 字符；以上均受规范化 JSON 8 MiB 总预算约束。timeout 仍为 (0,300]，长任务用后台查询。宿主调用超时应留传输余量，例如 AI Assistant 的 Device 服务可配置 `tool_call_default_timeout_seconds` 和 `tool_call_max_timeout_seconds` 为 330，勿只改工具参数。
 
-`apply_patch(device_id="local", patch=..., dry_run=true)` 或 `device-runtime ops apply-patch --device-id local --patch-file change.patch --dry-run` 预演，正式写入去掉预演选项。复用 FS 核心 `*** Begin Patch` / `*** End Patch` 格式，支持新增、更新、移动、删除；UTF-8 最多 4 MiB，路径相对操作端当前目录或绝对路径，不发往中心。CLI 也可 `--patch` 传文本或 `--patch-file -` 读标准输入。预演与正式调用不是同一事务。
+补丁操作仅保留本机 CLI，不注册 MCP 工具。使用 `device-runtime ops apply-patch --device-id local --patch-file change.patch --dry-run` 预演，正式写入去掉预演选项。复用 FS 核心 `*** Begin Patch` / `*** End Patch` 格式，支持新增、更新、移动、删除；UTF-8 最多 4 MiB，路径相对操作端当前目录或绝对路径，不发往中心。CLI 也可 `--patch` 传文本或 `--patch-file -` 读标准输入。预演与正式调用不是同一事务。
 
 `edit_file` / `edit-file` 的唯一匹配检查由实际执行端的 FS 核心提供。新版逐条检查，遇到 `AMBIGUOUS_MATCH` 时整批不写，按候选行号补足上下文。旧客户端仍可能只改第一处；仅升级操作端不会改变远端行为。
 
@@ -262,7 +262,7 @@ device-runtime ops get-operation --device-id laptop-one --operation-id image-001
 
 操作端安装本包`mcp` extra，运行`device-mcp`或`python -m device_runtime.mcp_server`。远端走 HTTP；本机直连另需 `client` extra。MCP SDK限定宿主当前支持的v1系列。环境`DEVICE_RUNTIME_API_URL`为独立中心根URL或宿主`/device-runtime`URL，`DEVICE_RUNTIME_ADMIN_TOKEN`为操作Token。凭证由操作员/安全环境提供，禁止放入URL、命令参数或提交的MCP JSON。远程API必须HTTPS，不跟随重定向，不使用环境代理。
 
-公开 13 个工具：`get_version`、`list_devices`、`get_operation`、`bash`、`run`、`script`、`get`、`read_file`、`write_file`、`edit_file`、`insert_file`、`read_image`、`apply_patch`（仅本机）。宿主注册为 device 时使用 `device__run` 等完整名称；不公开 run_argv/start_task/get_task/read_task_output 别名。
+公开 12 个工具：`get_version`、`list_devices`、`get_operation`、`bash`、`run`、`script`、`get`、`read_file`、`write_file`、`edit_file`、`insert_file`、`read_image`。宿主注册为 device 时使用 `device__run` 等完整名称；不公开 run_argv/start_task/get_task/read_task_output 别名。
 
 远端执行工具要求 device_id、稳定 operation_id。MCP 和 CLI 均可省略 cwd，由设备端解析为执行账号的家目录，不使用中心目录；不可用时失败。省略需要新版中心与客户端（连接时声明 `X-Device-Home-Cwd: 1`），旧设备仍须显式传 cwd。run 使用 argv，bash 使用 command，script 使用 script（先 bash -n，可单独传 stdin）。共同支持 timeout（前台等待，默认60秒，0<timeout≤300）、timeout_behavior（默认 background，可选 kill）、bytes（0–131072，默认8192）、purpose。
 

@@ -33,7 +33,7 @@ async def test_real_task_stdio_snapshots_disconnect_restart(live_server, tmp_pat
         identity = await session.initialize()
         assert identity.serverInfo.version == __version__
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
-        assert len(tools) == 13
+        assert len(tools) == 12
         for name in ("run", "bash", "script", "get"):
             assert "pid" not in tools[name].inputSchema["properties"]
         args = {

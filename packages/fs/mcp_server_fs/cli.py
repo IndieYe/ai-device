@@ -12,6 +12,8 @@ from .path_utils import normalize_path, validate_path
 from .io_utils import save_to_temp_file
 from .responses import truncate_with_file_fallback
 from .server import create_mcp
+# Preserve Python imports from main without registering a patch tool.
+from .tools.apply_patch import apply_patch as apply_patch
 
 mcp, _registered_tools = create_mcp()
 
@@ -20,7 +22,6 @@ read_image = _registered_tools["read_image"]
 write_file = _registered_tools["write_file"]
 edit_file = _registered_tools["edit_file"]
 insert_file = _registered_tools["insert_file"]
-apply_patch = _registered_tools["apply_patch"]
 
 
 def build_parser() -> argparse.ArgumentParser:

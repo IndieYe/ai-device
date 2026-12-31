@@ -239,9 +239,10 @@ def _structured(result):
     return result[1] if isinstance(result, tuple) else json.loads(result[0].text)
 
 
-async def test_local_patch_and_cli(tmp_path, monkeypatch):
+async def test_patch_only_available_outside_mcp(tmp_path, monkeypatch):
     from mcp.server.fastmcp.exceptions import ToolError
 
+    from device_runtime.direct import local_patch
     from device_runtime.mcp_server import create_mcp
     from device_runtime.operations_cli import main
 
@@ -250,17 +251,14 @@ async def test_local_patch_and_cli(tmp_path, monkeypatch):
     m = create_mcp("", "")
     patch = "*** Begin Patch\n*** Add File: example.txt\n+中文\n*** End Patch\n"
     target = tmp_path / "example.txt"
-    for args in [
-        {"device_id": "remote"},
-        {"device_id": "local", "dryRun": True},
-        {"device_id": "local", "operation_id": "x"},
-    ]:
-        with pytest.raises(ToolError):
-            await m.call_tool("apply_patch", dict(args, patch=patch))
-    result = await m.call_tool(
-        "apply_patch", {"device_id": "local", "patch": patch, "dry_run": True}
-    )
-    assert _structured(result)["state"] == "succeeded" and not target.exists()
+    assert "apply_patch" not in {tool.name for tool in await m.list_tools()}
+    with pytest.raises(ToolError):
+        await m.call_tool("apply_patch", {"device_id": "local", "patch": patch})
+    assert not target.exists()
+    with pytest.raises(ValueError):
+        await local_patch("remote", patch, False)
+    result = await local_patch("local", patch, True)
+    assert result["state"] == "succeeded" and not target.exists()
     import asyncio
 
     src = tmp_path / "patch"
@@ -272,8 +270,8 @@ async def test_local_patch_and_cli(tmp_path, monkeypatch):
         == 0
     )
     assert target.read_text().strip() == "中文"
-    result = await m.call_tool("apply_patch", {"device_id": "local", "patch": "invalid"})
-    assert _structured(result)["state"] == "failed" and target.read_text().strip() == "中文"
+    result = await local_patch("local", "invalid", False)
+    assert result["state"] == "failed" and target.read_text().strip() == "中文"
 
 
 async def test_local_limits_do_not_change_wire(tmp_path, monkeypatch):

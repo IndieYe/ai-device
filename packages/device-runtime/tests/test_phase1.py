@@ -261,7 +261,7 @@ async def test_real_stdio_extensions_and_deduplication(live_server, tmp_path):
         await session.initialize()
         names = {t.name for t in (await session.list_tools()).tools}
         assert "insert_file" in names
-        assert "device_apply_patch" not in names
+        assert "apply_patch" not in names
 
         async def call(tool, op_id, args):
             request = {"device_id": "laptop-one", "operation_id": op_id, **args}

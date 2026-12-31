@@ -9,7 +9,7 @@ description: Device 设备操作指引，MCP 与操作 CLI 均可用。用户提
 
 仅当目标是当前 MCP/CLI 所在机器，且操作端已安装支持直连的配套核心时，显式填 `device_id=local`，省略 `operation_id`，不走中心。后台用返回的 `execution_id` 调 `get`；不支持本机 `get_operation`。本机默认使用当前工作目录，支持相对路径。不要把远端失败改成本机重试。普通命令优先用 MCP `run` 传结构化 `argv`，需要 Shell 语法才用 `bash`。下文设备发现、远端路径及回执恢复要求适用于远端。
 
-新版操作端提供仅本机的 `apply_patch` / `apply-patch`。先核实工具已加载或 CLI 帮助中存在，再用 `dry_run=true` / `--dry-run` 预演；正式写入前核对目标和授权，尤其是删除、覆盖。旧 Bash 的 PID 仍由旧工具查询，不能传给 Device。新本机命令日志和快照结束 7 天后可过期，需要留存的结果及时另存。
+旧 Bash 的 PID 仍由旧工具查询，不能传给 Device。新本机命令日志和快照结束 7 天后可过期，需要留存的结果及时另存。
 
 ## 两种入口都可用
 

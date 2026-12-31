@@ -437,7 +437,7 @@ async def test_cli_command_set_matches_mcp(monkeypatch):
     expected = {
         command.replace("-", "_") for command in ["list-devices", "get-operation", *cli.ACTIONS]
     }
-    assert names == expected | {"get_version", "apply_patch"}
+    assert names == expected | {"get_version"}
 
 
 def test_local_input_bounded_before_submit(mock_api, tmp_path, capsys):

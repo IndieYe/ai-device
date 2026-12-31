@@ -100,6 +100,24 @@ MCP 请求被取消时，服务停止等待该请求并保持连接可用；已�
 
 `edit_file` 按顺序在上一步结果中匹配非空 `oldText`，仅唯一匹配才替换（包含重叠位置）。多处匹配返回 `AMBIGUOUS_MATCH`，整批不写。`error.details` 提供从 0 开始的 `edit_index`、当前文本从 1 开始的候选行号 `match_lines`（同一行可重复），超过 20 处仅列前 20 处，`truncated=true`、`match_count=null`。请补足上下文后再提交。预演同样校验。
 
+`edit_file` 和 `insert_file` 默认不会返回 diff。只有显式传入 `include_diff=true` 时才会附带 diff；非必要情况下请保持关闭，以避免增加不必要的 token 消耗。
+
+权限语义说明：对已有文件执行 `write_file` / `edit_file` / `insert_file` 时，会保留原文件的权限位（例如 executable bit）；新建文件时仍遵循系统默认创建权限（受 `umask` 影响）。
+
+### 核心工具
+
+- `read_file(path, type="chars", offset=0, limit=null, direction="forward", max_chars=10000)` - 读取 UTF-8 文本文件；`type` 可选 `chars` / `lines`，`limit=null` 表示读取剩余范围；`offset` / `limit` 不得为负，`limit=0` 或偏移超出范围返回空内容。反向偏移从末尾计算，返回内容保持原顺序；按行返回真实 1-based `line_range`，空范围为 `null`
+- `read_image(path, max_bytes=5242880)` - 读取服务所在机器上的图片并返回标准 MCP 图片内容；支持 PNG、JPEG、静态 WebP，按真实文件内容识别格式；单图默认及硬上限均为 5 MB，最多 4000 万像素，不支持动画图片
+- `write_file(path, content)` - 创建/覆盖文件（原子写入）；适合新建文件或整文件重写，返回精简元数据
+- `edit_file(path, edits, dry_run=false, include_diff=false)` - 基于文本精确匹配的编辑；默认直接写入，仅在 `include_diff=true` 时返回 diff，建议只在预览或调试时开启
+- `insert_file(path, text, line=null, before=null, after=null, at_end=false, dry_run=false, include_diff=false)` - 按行号、锚点或文件末尾插入文本；锚点必须非空且唯一精确匹配（含重叠），重复时返回 `AMBIGUOUS_MATCH` 和 `match_lines`，不写入；`line` / `before` / `after` / `at_end` 必须且只能提供一种定位方式，仅在 `include_diff=true` 时返回 diff，建议只在预览或调试时开启。注意：`after` 是“插在匹配字符串之后”，不会自动跳过该行原有换行符；如果目标是“插到下一行”，请把换行包含进 `after` 锚点，或改用 `line` / `before`
+
+详细参数说明请参考工具的 docstring。
+
+## 本地核心复用
+
+`apply_patch` 仅保留为本地核心操作，不在 MCP 注册。
+
 `apply_patch` 共用上述唯一匹配和候选行号规则。歧义仍返回 `PATCH_CONTEXT_AMBIGUOUS`，`error.details` 包含 `path`、从 0 开始的 `hunk_index` 及 `match_lines`、`match_count`、`truncated`。行号基于当前块应用前的中间文本。仅补丁允许最后一行缺少末尾换行；此处也计入候选。
 
 `edit_file` 和 `apply_patch` 用同一份原始快照模拟编辑和恢复；预演不提交。涉及多个路径时先在各原文件同目录准备原始字节备份；单路径原子替换无需该备份。正式执行先准备所有新内容，再复核文件身份、权限、大小和时间戳，发现变化返回 `FILE_CHANGED`。补丁新建路径（含移动目标、恢复已删除文件）通过同目录硬链接发布，不覆盖竞争创建的文件；文件系统不支持硬链接时该步骤失败。已有文件仍逐个原子替换。提交失败时查看 `error.details.state`：
@@ -111,23 +129,6 @@ MCP 请求被取消时，服务停止等待该请求并保持连接可用；已�
 
 
 `insert_file` 预演和实际插入使用相同模拟逻辑。正式提交前若检测到文件变化，返回 `FILE_CHANGED`，请重新读取并确认位置；预演不会锁定后续写入。
-
-`edit_file` 和 `insert_file` 默认不会返回 diff。只有显式传入 `include_diff=true` 时才会附带 diff；非必要情况下请保持关闭，以避免增加不必要的 token 消耗。
-
-权限语义说明：对已有文件执行 `write_file` / `edit_file` / `insert_file` / `apply_patch(Update/Move)` 时，会保留原文件的权限位（例如 executable bit）；新建文件时仍遵循系统默认创建权限（受 `umask` 影响）。
-
-### 核心工具
-
-- `read_file(path, type="chars", offset=0, limit=null, direction="forward", max_chars=10000)` - 读取 UTF-8 文本文件；`type` 可选 `chars` / `lines`，`limit=null` 表示读取剩余范围；`offset` / `limit` 不得为负，`limit=0` 或偏移超出范围返回空内容。反向偏移从末尾计算，返回内容保持原顺序；按行返回真实 1-based `line_range`，空范围为 `null`
-- `read_image(path, max_bytes=5242880)` - 读取服务所在机器上的图片并返回标准 MCP 图片内容；支持 PNG、JPEG、静态 WebP，按真实文件内容识别格式；单图默认及硬上限均为 5 MB，最多 4000 万像素，不支持动画图片
-- `write_file(path, content)` - 创建/覆盖文件（原子写入）；适合新建文件或整文件重写，返回精简元数据
-- `edit_file(path, edits, dry_run=false, include_diff=false)` - 基于文本精确匹配的编辑；默认直接写入，仅在 `include_diff=true` 时返回 diff，建议只在预览或调试时开启
-- `insert_file(path, text, line=null, before=null, after=null, at_end=false, dry_run=false, include_diff=false)` - 按行号、锚点或文件末尾插入文本；锚点必须非空且唯一精确匹配（含重叠），重复时返回 `AMBIGUOUS_MATCH` 和 `match_lines`，不写入；`line` / `before` / `after` / `at_end` 必须且只能提供一种定位方式，仅在 `include_diff=true` 时返回 diff，建议只在预览或调试时开启。注意：`after` 是“插在匹配字符串之后”，不会自动跳过该行原有换行符；如果目标是“插到下一行”，请把换行包含进 `after` 锚点，或改用 `line` / `before`
-- `apply_patch(patch, dry_run=false)` - 应用自定义 patch DSL，支持 `Add File` / `Delete File` / `Update File` / `Move to`，一次执行多文件文本变更，提交失败时尽力恢复已写路径；不限制工作区根目录，但只支持 UTF-8 文本文件
-
-详细参数说明请参考工具的 docstring。
-
-## 本地核心复用
 
 直接依赖 `ai-device-fs` 可复用本地操作，不需要安装 FastMCP、启动服务器或提供 MCP 请求上下文。要运行 MCP 服务则安装 `ai-device-fs[mcp]`；源码开发使用 `uv sync --extra mcp`。
 
@@ -172,7 +173,7 @@ mcp_server_fs/
 ├── common.py               # 兼容聚合层
 ├── core/                   # 六个协议无关本地操作与结果模型
 ├── defaults.py             # 无导入副作用的核心默认值
-├── tools/                  # 六个薄 MCP 适配及结果转换
+├── tools/                  # MCP 适配及结果转换，公开五个工具
 └── patch/                  # patch 解析与执行
 
 tests/

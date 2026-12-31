@@ -14,7 +14,7 @@ from mcp_server_fs.server import create_mcp
 
 
 TOOLS = {
-    "read_file", "read_image", "write_file", "edit_file", "insert_file", "apply_patch"
+    "read_file", "read_image", "write_file", "edit_file", "insert_file"
 }
 
 
@@ -51,11 +51,10 @@ def test_removed_host_is_rejected_before_file_operation(tmp_path, name, host):
         "write_file": {"path": str(target), "content": "changed"},
         "edit_file": {"path": str(target), "edits": [{"oldText": "original", "newText": "changed"}]},
         "insert_file": {"path": str(target), "text": "changed", "at_end": True},
-        "apply_patch": {"patch": f"*** Begin Patch\n*** Delete File: {target}\n*** End Patch"},
     }[name]
     mcp, _ = create_mcp()
     # All read/write entry paths use these helpers. Reaching them is a test failure.
-    helper = "execute_patch" if name == "apply_patch" else "validate_path"
+    helper = "validate_path"
     with patch.object(importlib.import_module(f"mcp_server_fs.core.{name}"), helper, side_effect=AssertionError("operation started")) as operation:
         result = _invoke(mcp, name, {**arguments, "host": host})
 
@@ -66,7 +65,7 @@ def test_removed_host_is_rejected_before_file_operation(tmp_path, name, host):
     assert list(tmp_path.iterdir()) == [target]
 
 
-def test_registered_local_write_edit_read_and_patch_still_work(tmp_path):
+def test_registered_write_edit_read_work_but_patch_is_unavailable(tmp_path):
     target = tmp_path / "local.txt"
     mcp, _ = create_mcp()
     write = _invoke(mcp, "write_file", {"path": str(target), "content": "hello"})
@@ -78,5 +77,5 @@ def test_registered_local_write_edit_read_and_patch_still_work(tmp_path):
     assert read.is_error is False
     assert json.loads(read.content[0].text)["content"] == "world"
     delete = _invoke(mcp, "apply_patch", {"patch": f"*** Begin Patch\n*** Delete File: {target}\n*** End Patch"})
-    assert delete.is_error is False
-    assert not target.exists()
+    assert delete.is_error is True
+    assert target.read_text() == "world"

@@ -11,7 +11,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import CallToolResult, ImageContent, TextContent
 from pydantic import Field
 
-from .direct import execute_local, local_get, local_patch, make_operation
+from .direct import execute_local, local_get, make_operation
 from .http_client import DeviceAPI
 from .local_args import MIB, LocalEdit
 from .protocol import (
@@ -286,15 +286,6 @@ def create_mcp(url: str, token: str):
                 "direction": direction,
             },
         )
-
-    @mcp.tool(annotations=action)
-    async def apply_patch(
-        device_id: Literal["local"],
-        patch: str,
-        dry_run: Annotated[bool, Field(strict=True)] = False,
-    ) -> dict:
-        """Local only: UTF-8 *** Begin Patch ... *** End Patch. Add, Update, Move or Delete File. dry_run previews without writing."""
-        return await local_patch(device_id, patch, dry_run)
 
     @mcp.tool(annotations=action)
     async def write_file(
