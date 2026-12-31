@@ -18,7 +18,6 @@ Action = Literal[
     "fs.read_file",
     "fs.write_file",
     "fs.edit_file",
-    "fs.insert_file",
     "fs.read_image",
 ]
 CAPABILITIES = (
@@ -27,7 +26,6 @@ CAPABILITIES = (
     "fs.read_file",
     "fs.write_file",
     "fs.edit_file",
-    "fs.insert_file",
     "fs.read_image",
 )
 TERMINAL = frozenset(("succeeded", "failed"))
@@ -123,27 +121,6 @@ class EditArgs(Model):
     include_diff: bool = False
 
 
-class InsertArgs(Model):
-    path: str = Field(min_length=1, max_length=4096)
-    text: str = Field(max_length=262144)
-    line: int | None = Field(default=None, ge=1)
-    before: str | None = Field(default=None, min_length=1, max_length=65536)
-    after: str | None = Field(default=None, min_length=1, max_length=65536)
-    at_end: bool = False
-    dry_run: bool = False
-    include_diff: bool = False
-
-    @model_validator(mode="after")
-    def one_position(self):
-        if (
-            sum(value is not None for value in (self.line, self.before, self.after))
-            + int(self.at_end)
-            != 1
-        ):
-            raise ValueError("exactly one insertion position is required")
-        return self
-
-
 class ReadImageArgs(Model):
     path: str = Field(min_length=1, max_length=4096)
     max_bytes: int = Field(default=MAX_IMAGE_BYTES, ge=1, le=MAX_IMAGE_BYTES)
@@ -167,7 +144,6 @@ ARGUMENTS = dict(
             ReadArgs,
             WriteArgs,
             EditArgs,
-            InsertArgs,
             ReadImageArgs,
         ),
         strict=True,
@@ -216,6 +192,14 @@ class Hello(Model):
     type: Literal["hello"]
     capabilities: list[Action]
     platform: Literal["darwin", "linux"]
+
+    @field_validator("capabilities", mode="before")
+    @classmethod
+    def ignore_retired_advertisement(cls, value):
+        # Older v1 clients still announce this action. Never advertise or dispatch it.
+        if isinstance(value, list):
+            return [name for name in value if name != "fs.insert_file"]
+        return value
 
 
 class Report(Model):

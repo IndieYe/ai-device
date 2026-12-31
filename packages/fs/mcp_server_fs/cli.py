@@ -21,7 +21,6 @@ read_file = _registered_tools["read_file"]
 read_image = _registered_tools["read_image"]
 write_file = _registered_tools["write_file"]
 edit_file = _registered_tools["edit_file"]
-insert_file = _registered_tools["insert_file"]
 
 
 def build_parser() -> argparse.ArgumentParser:

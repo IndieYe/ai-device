@@ -22,7 +22,6 @@ class LocalExecutor(CommandExecutor):
             from mcp_server_fs.core import (
                 ImageReadError,
                 edit_file,
-                insert_file,
                 read_file,
                 read_image,
                 write_file,
@@ -38,7 +37,6 @@ class LocalExecutor(CommandExecutor):
             "fs.read_file": read_file,
             "fs.write_file": write_file,
             "fs.edit_file": edit_file,
-            "fs.insert_file": insert_file,
         }
         self.device_id = device_id
         self._file_results = state_dir / "file-results"
@@ -81,11 +79,7 @@ class LocalExecutor(CommandExecutor):
         else:
             # Cancellation cannot stop a filesystem thread. Keep ownership until
             # the thread finishes, even if its awaiting operation becomes unknown.
-            options = (
-                {"temp_dir": self._file_results}
-                if operation.action in {"fs.edit_file", "fs.insert_file"}
-                else {}
-            )
+            options = {"temp_dir": self._file_results} if operation.action == "fs.edit_file" else {}
             result = await self._offload(self.files[operation.action], **args, **options)
             data = result.data
         # read_file's successful payload has content, not a success key. Its

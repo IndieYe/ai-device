@@ -7,7 +7,6 @@ from typing import Any, Dict
 from fastmcp import FastMCP
 
 from .edit_file import register_tool as register_edit_file_tool
-from .insert_file import register_tool as register_insert_file_tool
 from .read_file import register_tool as register_read_file_tool
 from .read_image import register_tool as register_read_image_tool
 from .write_file import register_tool as register_write_file_tool
@@ -20,7 +19,6 @@ def register_tools(mcp: FastMCP) -> Dict[str, Any]:
         "read_image": register_read_image_tool(mcp),
         "write_file": register_write_file_tool(mcp),
         "edit_file": register_edit_file_tool(mcp),
-        "insert_file": register_insert_file_tool(mcp),
     }
 
 

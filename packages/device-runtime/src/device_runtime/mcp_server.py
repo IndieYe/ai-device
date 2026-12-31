@@ -301,42 +301,6 @@ def create_mcp(url: str, token: str):
             },
         )
 
-    @mcp.tool(annotations=action)
-    async def insert_file(
-        device_id: Target,
-        *,
-        operation_id: OperationID = None,
-        path: DevicePath,
-        text: Annotated[str, Field(max_length=4 * MIB)],
-        line: Annotated[int | None, Field(strict=True, ge=1)] = None,
-        before: Annotated[str | None, Field(min_length=1, max_length=65536)] = None,
-        after: Annotated[str | None, Field(min_length=1, max_length=65536)] = None,
-        at_end: Annotated[bool, Field(strict=True)] = False,
-        dry_run: Annotated[bool, Field(strict=True)] = False,
-        include_diff: Annotated[bool, Field(strict=True)] = False,
-    ) -> dict:
-        """Insert at exactly one of line/before/after/at_end on the explicit device.
-        Use nonempty unique anchors; older clients may use the first match.
-
-        dry_run previews without writing. Every changed remote request needs its own stable ID;
-        never change ID to retry an uncertain execution. Diff may be omitted by result limits.
-        """
-        return await submit_and_wait(
-            device_id,
-            operation_id,
-            "fs.insert_file",
-            {
-                "path": path,
-                "text": text,
-                "line": line,
-                "before": before,
-                "after": after,
-                "at_end": at_end,
-                "dry_run": dry_run,
-                "include_diff": include_diff,
-            },
-        )
-
     @mcp.tool(annotations=read_only)
     async def read_image(
         device_id: Target,

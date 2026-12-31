@@ -37,7 +37,6 @@ ACTIONS = {
     "read-file": "fs.read_file",
     "write-file": "fs.write_file",
     "edit-file": "fs.edit_file",
-    "insert-file": "fs.insert_file",
     "read-image": "fs.read_image",
 }
 
@@ -112,37 +111,23 @@ def add_operations_parser(modes):
                 item.add_argument("--limit", type=int)
                 item.add_argument("--direction", choices=("forward", "backward"), default="forward")
                 item.add_argument("--max-chars", type=int, default=10000)
-            elif command in {"write-file", "insert-file"}:
-                field = "content" if command == "write-file" else "text"
+            elif command == "write-file":
                 source = item.add_mutually_exclusive_group(required=True)
-                source.add_argument("--" + field)
-                source.add_argument(
-                    "--" + field + "-file", help="Local UTF-8 source, or - for stdin"
-                )
-                if command == "insert-file":
-                    position = item.add_mutually_exclusive_group(required=True)
-                    position.add_argument("--line", type=int)
-                    position.add_argument(
-                        "--before", help="Nonempty unique anchor (older clients may use first match)"
-                    )
-                    position.add_argument(
-                        "--after", help="Nonempty unique anchor (older clients may use first match)"
-                    )
-                    position.add_argument("--at-end", action="store_true")
+                source.add_argument("--content")
+                source.add_argument("--content-file", help="Local UTF-8 source, or - for stdin")
             elif command == "edit-file":
                 edits = item.add_mutually_exclusive_group(required=True)
                 edits.add_argument(
                     "--edits-json", help='JSON array of {"oldText":...,"newText":...}'
                 )
                 edits.add_argument("--edits-file", help="Local UTF-8 JSON source, or - for stdin")
+                item.add_argument("--dry-run", action="store_true")
+                item.add_argument("--include-diff", action="store_true")
             elif command == "read-image":
                 item.add_argument("--max-bytes", type=int, default=MAX_IMAGE_BYTES)
                 item.add_argument(
                     "--save-image", type=Path, help="Local destination; never overwrite"
                 )
-            if command in {"edit-file", "insert-file"}:
-                item.add_argument("--dry-run", action="store_true")
-                item.add_argument("--include-diff", action="store_true")
     return parser
 
 
@@ -164,7 +149,7 @@ def operation_from_args(args):
     command = args.operation_command
     if command == "bash" and args.command_file == "-" and args.stdin_file == "-":
         raise InputError("stdin_source_conflict")
-    for field in ("stdin", "content", "text"):
+    for field in ("stdin", "content"):
         path = values.pop(field + "_file", None)
         if path is not None:
             values[field] = read_local_text(path, limit)

@@ -33,7 +33,7 @@ async def test_real_task_stdio_snapshots_disconnect_restart(live_server, tmp_pat
         identity = await session.initialize()
         assert identity.serverInfo.version == __version__
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
-        assert len(tools) == 11
+        assert len(tools) == 10
         for name in ("run", "bash", "get"):
             assert "pid" not in tools[name].inputSchema["properties"]
         args = {
@@ -249,7 +249,7 @@ async def test_real_bash_stdio_bounded_wait(live_server, tmp_path, delayed):
             assert marker.read_text() == "once\n"
 
 
-@pytest.mark.parametrize("tool", ["read_text", "write_file", "edit_file", "insert_file"])
+@pytest.mark.parametrize("tool", ["read_text", "write_file", "edit_file"])
 async def test_file_tools_return_completed_result(tool, live_server, tmp_path):
     """File tools must deliver the terminal receipt, not a bare acceptance notice."""
     mcp = pytest.importorskip("mcp")
@@ -273,7 +273,6 @@ async def test_file_tools_return_completed_result(tool, live_server, tmp_path):
         "read_text": {"path": str(target)},
         "write_file": {"path": str(target), "content": "written\n"},
         "edit_file": {"path": str(target), "edits": [{"oldText": "first", "newText": "edited"}]},
-        "insert_file": {"path": str(target), "text": "!", "at_end": True},
     }[tool]
     async with (
         running_client(live_server, state_dir, executor),

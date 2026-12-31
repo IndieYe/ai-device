@@ -12,7 +12,7 @@ from conftest import running_client
 from pydantic import ValidationError
 
 from device_runtime.executor import LocalExecutor
-from device_runtime.protocol import MAX_READ_CHARS, Operation, canonical
+from device_runtime.protocol import CAPABILITIES, MAX_READ_CHARS, Hello, Operation, canonical
 
 
 def operation(action, arguments, operation_id="phase1-one"):
@@ -67,11 +67,6 @@ def test_optional_defaults_preserve_existing_journal_digest(action, args, extens
             "fs.edit_file",
             {"path": "/tmp/f", "edits": [{"oldText": "a", "newText": "b"}], "dry_run": "true"},
         ),
-        ("fs.insert_file", {"path": "/tmp/f", "text": "x"}),
-        ("fs.insert_file", {"path": "/tmp/f", "text": "x", "line": 1, "at_end": True}),
-        ("fs.insert_file", {"path": "/tmp/f", "text": "x", "line": True}),
-        ("fs.insert_file", {"path": "/tmp/f", "text": "x", "before": ""}),
-        ("fs.insert_file", {"path": "/tmp/f", "text": "x", "at_end": 1}),
     ],
 )
 def test_invalid_extension_arguments(action, args):
@@ -213,29 +208,16 @@ async def test_file_ranges(tmp_path, args, expected):
         await executor.aclose()
 
 
-@pytest.mark.parametrize(
-    "position,expected",
-    [
-        ({"line": 2}, "a\nXb\n"),
-        ({"before": "b"}, "a\nXb\n"),
-        ({"after": "a"}, "aX\nb\n"),
-        ({"at_end": True}, "a\nb\nX"),
-    ],
-)
-async def test_insert_positions_and_preview(tmp_path, position, expected):
-    file = tmp_path / "insert.txt"
-    file.write_text("a\nb\n")
-    executor = LocalExecutor(tmp_path / "runtime", "laptop-one")
-    try:
-        args = {"path": str(file), "text": "X", **position, "include_diff": True}
-        state, preview = await executor(operation("fs.insert_file", {**args, "dry_run": True}))
-        assert state == "succeeded" and preview["data"]["dry_run"]
-        assert file.read_text() == "a\nb\n"
-        assert "X" in preview["data"]["diff"]["content"]
-        state, _ = await executor(operation("fs.insert_file", args, "phase1-insert-real"))
-        assert state == "succeeded" and file.read_text() == expected
-    finally:
-        await executor.aclose()
+def test_retired_action_is_ignored_only_in_legacy_hello():
+    hello = Hello(
+        v=1, type="hello", platform="linux", capabilities=[*CAPABILITIES, "fs.insert_file"]
+    )
+    assert hello.capabilities == list(CAPABILITIES)
+    assert "fs.insert_file" not in CAPABILITIES
+    with pytest.raises(ValidationError):
+        Hello(v=1, type="hello", platform="linux", capabilities=["fs.unknown"])
+    with pytest.raises(ValidationError):
+        operation("fs.insert_file", {"path": "/tmp/f", "text": "x", "at_end": True})
 
 
 async def test_real_stdio_extensions_and_deduplication(live_server, tmp_path):
@@ -260,7 +242,7 @@ async def test_real_stdio_extensions_and_deduplication(live_server, tmp_path):
     ):
         await session.initialize()
         names = {t.name for t in (await session.list_tools()).tools}
-        assert "insert_file" in names
+        assert "insert_file" not in names
         assert "apply_patch" not in names
 
         async def call(tool, op_id, args):
@@ -317,14 +299,14 @@ async def test_real_stdio_extensions_and_deduplication(live_server, tmp_path):
             },
         )
         assert got["result"]["data"]["dry_run"] and file.read_text() == "a\nb\n"
-        insert = {"path": str(file), "text": "X", "at_end": True}
-        await call("insert_file", "p1-once", insert)
-        await call("insert_file", "p1-once", insert)
+        edit = {"path": str(file), "edits": [{"oldText": "b\n", "newText": "b\nX"}]}
+        await call("edit_file", "p1-once", edit)
+        await call("edit_file", "p1-once", edit)
         assert file.read_text() == "a\nb\nX"
         ambiguous = await call(
-            "insert_file",
+            "edit_file",
             "p1-ambiguous",
-            {"path": str(file), "text": "!", "before": "\n"},
+            {"path": str(file), "edits": [{"oldText": "\n", "newText": "!"}]},
         )
         assert ambiguous["state"] == "failed"
         error = ambiguous["result"]["data"]["error"]
@@ -332,13 +314,19 @@ async def test_real_stdio_extensions_and_deduplication(live_server, tmp_path):
         assert error["details"]["match_lines"] == [1, 2]
         assert file.read_text() == "a\nb\nX"
         conflict = await session.call_tool(
-            "insert_file",
-            {"device_id": "laptop-one", "operation_id": "p1-once", **insert, "text": "Y"},
+            "edit_file",
+            {"device_id": "laptop-one", "operation_id": "p1-once", **edit, "dry_run": True},
         )
         assert conflict.isError and file.read_text() == "a\nb\nX"
         bad = await session.call_tool(
             "insert_file",
-            {"device_id": "laptop-one", "operation_id": "p1-invalid", **insert, "line": 1},
+            {
+                "device_id": "laptop-one",
+                "operation_id": "p1-invalid",
+                "path": str(file),
+                "text": "!",
+                "at_end": True,
+            },
         )
         assert bad.isError
         assert (await http.get("/v1/operations/p1-invalid")).status_code == 404
@@ -355,7 +343,6 @@ async def test_real_stdio_extensions_and_deduplication(live_server, tmp_path):
                         "dry_run": "true",
                     },
                 ),
-                ("insert_file", {**insert, "at_end": 1}),
             ]
         ):
             op_id = f"p1-invalid-type-{index}"

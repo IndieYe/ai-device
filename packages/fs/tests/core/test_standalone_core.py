@@ -42,9 +42,7 @@ def test_local_text_operations_and_plain_results(tmp_path):
     assert target.read_text() == "alpha\nbeta\n"
     edited = core.edit_file(str(target), [{"oldText": "alpha", "newText": "first"}])
     assert edited.data["summary"]["edits_applied"] == 1
-    inserted = core.insert_file(str(target), "last\n", at_end=True)
-    assert inserted.data["success"] is True
-    assert target.read_text() == "first\nbeta\nlast\n"
+    assert target.read_text() == "first\nbeta\n"
     patched = core.apply_patch(
         f"*** Begin Patch\n*** Update File: {target}\n@@\n-first\n+changed\n*** End Patch"
     )
@@ -67,8 +65,6 @@ def test_local_errors_and_atomic_write_failure(tmp_path):
     )
     assert failed_edit.data["success"] is False
     assert target.read_text() == "original"
-    failed_insert = core.insert_file(str(target), "other")
-    assert failed_insert.data["success"] is False
     assert core.apply_patch("not a patch").data["success"] is False
     with patch(
         "mcp_server_fs.io_utils.os.replace", side_effect=OSError("replace failed")
@@ -161,14 +157,13 @@ def test_built_wheel_runs_without_mcp_or_import_side_effects(tmp_path):
             assert core.write_file(str(path), "first").data["success"]
             assert core.read_file(str(path)).data["content"] == "first"
             assert core.edit_file(str(path), [{"oldText":"first","newText":"second"}]).data["success"]
-            assert core.insert_file(str(path), "!", at_end=True).data["success"]
-            assert path.read_text() == "second!"
+            assert path.read_text() == "second"
             patch = f"*** Begin Patch\\n*** Add File: {root / 'added.txt'}\\n+added\\n*** End Patch"
             assert core.apply_patch(patch).data["success"]
             image = root / "image.png"
             PIL.Image.new("RGB", (1, 1)).save(image)
             assert core.read_image(str(image)).info.data == image.read_bytes()
-        print("standalone wheel: six operations passed")
+        print("standalone wheel: five operations passed")
     """)
     executed = subprocess.run(
         [
@@ -191,7 +186,7 @@ def test_built_wheel_runs_without_mcp_or_import_side_effects(tmp_path):
         timeout=120,
     )
     assert executed.returncode == 0, executed.stdout + executed.stderr
-    assert "six operations passed" in executed.stdout
+    assert "five operations passed" in executed.stdout
 
 
 def test_mcp_diff_preserves_configured_output_directory(tmp_path, monkeypatch):
@@ -230,23 +225,6 @@ def test_image_access_failure_is_a_typed_core_error(tmp_path, failure_point):
         core.read_image(str(tmp_path / "image.png"))
     assert caught.value.code == "IMAGE_READ_ERROR"
     assert "access denied" in caught.value.details["reason"]
-
-
-def test_insert_diff_fallback_uses_explicit_directory(tmp_path):
-    target = tmp_path / "large.txt"
-    target.write_text("first\n")
-    directory = tmp_path / "insert-output"
-    result = core.insert_file(
-        str(target),
-        "added\n" * 3000,
-        at_end=True,
-        dry_run=True,
-        include_diff=True,
-        temp_dir=directory,
-    )
-    assert result.data["diff"]["truncated"] is True
-    assert Path(result.data["diff"]["temp_file"]).parent == directory
-    assert target.read_text() == "first\n"
 
 
 def test_inspector_enables_mcp_extra_without_network(tmp_path):

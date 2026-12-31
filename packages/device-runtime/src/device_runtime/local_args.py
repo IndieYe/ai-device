@@ -4,7 +4,7 @@ from typing import ClassVar
 
 from pydantic import Field, model_validator
 
-from .protocol import ARGUMENTS, Edit, EditArgs, ExecutionArgs, InsertArgs, Operation, WriteArgs
+from .protocol import ARGUMENTS, Edit, EditArgs, ExecutionArgs, Operation, WriteArgs
 
 MIB = 1024**2
 
@@ -36,10 +36,6 @@ class LocalWrite(WriteArgs):
     content: str = Field(max_length=4 * MIB)
 
 
-class LocalInsert(InsertArgs):
-    text: str = Field(max_length=4 * MIB)
-
-
 class LocalEdit(Edit):
     oldText: str = Field(min_length=1, max_length=MIB)
     newText: str = Field(max_length=MIB)
@@ -54,7 +50,6 @@ class LocalOperation(Operation):
         **ARGUMENTS,
         "bash.execute": LocalExecution,
         "fs.write_file": LocalWrite,
-        "fs.insert_file": LocalInsert,
         "fs.edit_file": LocalEdits,
     }
     payload_limit = 8 * MIB

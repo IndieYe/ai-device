@@ -4,7 +4,6 @@ import pytest
 import tempfile
 import json
 import base64
-import stat
 from pathlib import Path
 import main
 
@@ -136,120 +135,6 @@ class TestJSONReturns:
         assert result["summary"]["bytes_written"] == len("test content".encode("utf-8"))
         assert result["operations"][0]["type"] == "write_file"
         assert test_file.exists()
-
-
-class TestTextEditingTools:
-    """测试 insert_file"""
-
-    def test_insert_file_by_line(self, sample_files):
-        """按行号插入文本"""
-        insert_file = get_original_function('insert_file')
-        target = sample_files["text_file"]
-
-        result_json = insert_file(str(target), "Inserted\n", line=2)
-        result = load_tool_result_payload(result_json)
-
-        assert result["success"] == True
-        assert result["operations"][0]["mode"] == "line"
-        assert "diff" not in result
-        assert target.read_text(encoding="utf-8") == "Hello World\nInserted\nLine 2\nLine 3\n"
-        assert result_json.meta["summary"] == "insert test.txt"
-
-    def test_insert_file_before_anchor(self, sample_files):
-        """在锚点文本前插入"""
-        insert_file = get_original_function('insert_file')
-        target = sample_files["text_file"]
-
-        result_json = insert_file(str(target), ">>", before="Line 2")
-        result = load_tool_result_payload(result_json)
-
-        assert result["success"] == True
-        assert result["operations"][0]["mode"] == "before"
-        assert ">>Line 2" in target.read_text(encoding="utf-8")
-
-    def test_insert_file_dry_run(self, sample_files):
-        """insert_file dry_run 不落盘"""
-        insert_file = get_original_function('insert_file')
-        target = sample_files["text_file"]
-        original = target.read_text(encoding="utf-8")
-
-        result_json = insert_file(str(target), "tail\n", after="Line 3\n", dry_run=True)
-        result = load_tool_result_payload(result_json)
-
-        assert result["success"] == True
-        assert result["dry_run"] == True
-        assert result["operations"][0]["status"] == "dry_run_ok"
-        assert "diff" not in result
-        assert target.read_text(encoding="utf-8") == original
-
-    def test_insert_file_after_anchor_inserts_immediately_after_match(self, temp_dir):
-        """after 锚点按字符串匹配末尾插入，不会自动跳到下一行"""
-        insert_file = get_original_function('insert_file')
-        target = temp_dir / "after-anchor.txt"
-        target.write_text("line 2: foo bar\nline 3: baz qux", encoding="utf-8")
-
-        result_json = insert_file(str(target), "new line\n", after="line 2: foo bar")
-        result = load_tool_result_payload(result_json)
-
-        assert result["success"] == True
-        assert result["operations"][0]["mode"] == "after"
-        assert target.read_text(encoding="utf-8") == "line 2: foo barnew line\n\nline 3: baz qux"
-
-    def test_insert_file_include_diff(self, sample_files):
-        """insert_file include_diff 时返回 diff"""
-        insert_file = get_original_function('insert_file')
-        target = sample_files["text_file"]
-
-        result_json = insert_file(
-            str(target),
-            "tail\n",
-            after="Line 3\n",
-            dry_run=True,
-            include_diff=True,
-        )
-        result = load_tool_result_payload(result_json)
-
-        assert result["success"] == True
-        assert result["diff"]["truncated"] == False
-        assert "tail" in result["diff"]["content"]
-
-    def test_insert_file_error_returns_json(self, sample_files):
-        """insert_file 失败时返回结构化 JSON"""
-        insert_file = get_original_function('insert_file')
-        target = sample_files["text_file"]
-
-        result_json = insert_file(str(target), "tail\n", before="missing anchor")
-        result = load_tool_result_payload(result_json)
-
-        assert result["success"] == False
-        assert result["applied"] == False
-        assert result["error"]["code"] == "INSERT_FILE_ERROR"
-        assert result["error"]["details"]["before"] == "missing anchor"
-
-    def test_insert_file_at_end(self, sample_files):
-        """直接追加到文件末尾"""
-        insert_file = get_original_function('insert_file')
-        target = sample_files["text_file"]
-
-        result_json = insert_file(str(target), "Tail\n", at_end=True)
-        result = load_tool_result_payload(result_json)
-
-        assert result["success"] == True
-        assert result["operations"][0]["mode"] == "at_end"
-        assert target.read_text(encoding="utf-8") == "Hello World\nLine 2\nLine 3\nTail\n"
-
-    def test_insert_file_preserves_executable_bit(self, temp_dir):
-        """插入已有文件时保留可执行权限"""
-        insert_file = get_original_function('insert_file')
-        target = temp_dir / "script.sh"
-        target.write_text("#!/bin/sh\necho old\n", encoding="utf-8")
-        target.chmod(0o755)
-
-        result_json = insert_file(str(target), "echo newer\n", at_end=True)
-        result = load_tool_result_payload(result_json)
-
-        assert result["success"] == True
-        assert stat.S_IMODE(target.stat().st_mode) == 0o755
 
 
 class TestLargeFileHandling:

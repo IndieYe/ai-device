@@ -1,5 +1,5 @@
 import pytest
-from mcp_server_fs.core import edit_file, insert_file, read_file
+from mcp_server_fs.core import edit_file, read_file
 
 
 @pytest.mark.parametrize("ending", [b"\r\n", b"\r", b"\n"])
@@ -28,17 +28,12 @@ def test_mixed_sequential(tmp_path):
     assert p.read_bytes() == b"A\r\nB\nZ\rD\r\nE"
 
 
-@pytest.mark.parametrize(
-    "mode", [{"line": 2}, {"after": "a\n"}, {"before": "b\r\n"}, {"at_end": True}]
-)
-@pytest.mark.parametrize("text", ["x\n", "x\r\n"])
-def test_insert_preserves_crlf(tmp_path, mode, text):
+def test_edit_adds_line_with_local_line_endings(tmp_path):
     p = tmp_path / "text"
     p.write_bytes(b"a\r\nb\r\n")
-    assert insert_file(str(p), text, **mode).data["success"]
-    assert p.read_bytes() == (
-        b"a\r\nb\r\nx\r\n" if "at_end" in mode else b"a\r\nx\r\nb\r\n"
-    )
+    result = edit_file(str(p), [{"oldText": "b", "newText": "x\nb"}])
+    assert result.data["success"]
+    assert p.read_bytes() == b"a\r\nx\r\nb\r\n"
 
 
 @pytest.mark.parametrize(

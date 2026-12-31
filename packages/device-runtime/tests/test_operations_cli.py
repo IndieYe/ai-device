@@ -52,12 +52,6 @@ CASES = [
             "include_diff": True,
         },
     ),
-    (
-        "insert-file",
-        ["--path", "/tmp/a", "--text", "hello", "--at-end"],
-        "fs.insert_file",
-        {"path": "/tmp/a", "text": "hello", "at_end": True},
-    ),
     ("read-image", ["--path", "/tmp/a.png"], "fs.read_image", {"path": "/tmp/a.png"}),
 ]
 
@@ -158,7 +152,7 @@ def test_receipt_exit_codes(mock_api, capsys, state, status, code):
         ["bash", "--command-file", "-", "--stdin-file", "-"],
         ["bash", "--command", "echo", "--command-file", "-"],
         ["write-file", "--path", "/tmp/a"],
-        ["insert-file", "--path", "/tmp/a", "--text", "x", "--at-end", "--line", "1"],
+        ["insert-file", "--path", "/tmp/a", "--text", "x", "--at-end"],
         ["edit-file", "--path", "/tmp/a", "--edits-json", "private-invalid-json"],
         ["edit-file", "--path", "/tmp/a", "--edits-json", '[{"oldText":"","newText":"x"}]'],
         ["read-image", "--path", "/tmp/a", "--max-bytes", "5242881"],
@@ -354,8 +348,6 @@ async def test_real_cli_files_commands_tasks_and_image(live_server, tmp_path):
             '[{"oldText":"hello","newText":"world"}]',
         )
         assert status == 0 and target.read_text() == "world"
-        status, _ = await submit("insert-file", "--path", str(target), "--text", "!", "--at-end")
-        assert status == 0 and target.read_text() == "world!"
         status, result = await submit(
             "run", "--cwd", str(tmp_path), "--", sys.executable, "-c", "raise SystemExit(7)"
         )
@@ -438,7 +430,8 @@ async def test_cli_command_set_matches_mcp(monkeypatch):
     mcp = mcp_server.create_mcp("http://127.0.0.1:1", ADMIN)
     names = {tool.name for tool in await mcp.list_tools()}
     expected = {
-        command.replace("-", "_") for command in ["list-devices", "get-operation", *cli.ACTIONS]
+        "read_text" if command == "read-file" else command.replace("-", "_")
+        for command in ["list-devices", "get-operation", *cli.ACTIONS]
     }
     assert names == expected | {"get_version"}
 

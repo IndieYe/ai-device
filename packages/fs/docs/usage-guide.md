@@ -2,7 +2,7 @@
 
 ---
 name: fs-usage-guide
-description: 指导如何高效、安全地使用 Filesystem MCP 的 fs 工具完成本地文件读写与编辑。用户提到“fs 工具怎么用”“read/write/edit/replace/insert 参数”“大文件分段读取”需要先预览 diff 再改文件时使用。
+description: 指导如何高效、安全地使用 Filesystem MCP 的 fs 工具完成本地文件读写与编辑。用户提到“fs 工具怎么用”“read/write/edit/replace 参数”“大文件分段读取”需要先预览 diff 再改文件时使用。
 ---
 
 # FS 使用指引
@@ -18,7 +18,6 @@ description: 指导如何高效、安全地使用 Filesystem MCP 的 fs 工具�
 | 读取局部内容或大文件分页 | `read_file` |
 | 新建文件，或已明确知道完整目标内容 | `write_file` |
 | 单文件一个或多个精确替换 | `edit_file` |
-| 按唯一锚点、行号或文件末尾插入 | `insert_file` |
 | 多文件原子修改，或新增、删除、移动文件 | `apply_patch` |
 | 单文件存在大量重复结构 | 优先 `edit_file`，不要依赖弱上下文 patch |
 
@@ -29,21 +28,18 @@ description: 指导如何高效、安全地使用 Filesystem MCP 的 fs 工具�
 - `read_file(path, type="chars", offset=0, limit=null, direction="forward", max_chars=10000)`
 - `write_file(path, content)`
 - `edit_file(path, edits, dry_run=false, include_diff=false)`
-- `insert_file(path, text, line=null, before=null, after=null, at_end=false, dry_run=false, include_diff=false)`
 - `apply_patch(patch, dry_run=false)`
 
 ### 额外说明
 
 - `read_file.type` 可选：`chars` / `lines`；`max_chars` 默认 10000，硬上限 32000（范围 1-32000）
-- `insert_file` 的 `line` / `before` / `after` / `at_end` 必须四选一
-- `insert_file.after` 是“插在匹配字符串之后”，不会自动跨过原有换行；如果想插到下一行，把换行包含进 `after`，或改用 `line` / `before`
 - `edit_file` 按 `oldText -> newText` 顺序逐条替换，每条只应用一次；`oldText` 应覆盖足以唯一确定目标的完整局部片段
 - `write_file` 更适合“我已经明确知道完整目标内容”的场景
 
 ## 推荐流程
 
 1. 先用 `read_file` 读取目标位置的最新上下文
-2. 单文件精确修改优先 `edit_file` / `insert_file`
+2. 单文件精确修改优先 `edit_file`
 3. 已知完整目标内容时优先 `write_file`
 4. 跨文件原子变更或新增、删除、移动文件时使用 `apply_patch`
 5. patch 的每个 hunk 都应包含稳定且唯一的上下文
@@ -79,7 +75,7 @@ description: 指导如何高效、安全地使用 Filesystem MCP 的 fs 工具�
 ### 什么时候用 `include_diff`
 
 - 用户明确要看 diff
-- 需要确认插入点或替换结果
+- 需要确认替换结果
 - 配合 `dry_run=true` 做一次性检查
 
 默认都尽量少开，避免增加返回体积。`dry_run=true` 可以提前发现 patch 无法唯一定位，但不会自动消除上下文歧义。
@@ -171,4 +167,4 @@ description: 指导如何高效、安全地使用 Filesystem MCP 的 fs 工具�
 - 如果目标是整文件覆盖，优先考虑 `write_file`
 - 如果不需要 diff，就保持 `include_diff=false`
 
-一句话准则：**先读取最新上下文；单文件精确修改优先 edit/insert，只有跨文件原子变更或文件结构操作才优先 patch；patch 的每个 hunk 必须能由稳定上下文唯一定位。**
+一句话准则：**先读取最新上下文；单文件精确修改优先 edit，只有跨文件原子变更或文件结构操作才优先 patch；patch 的每个 hunk 必须能由稳定上下文唯一定位。**

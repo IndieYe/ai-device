@@ -25,7 +25,7 @@ def write_file(path: str, content: str) -> FileResult:
     - 已知完整目标内容时整文件覆盖
 
     这个工具不返回 diff，因此在“明确知道要写入什么内容”的场景下，
-    通常比 `edit_file` / `insert_file(include_diff=true)` 更省 token。
+    通常比 `edit_file(include_diff=true)` 更省 token。
 
     Args:
         path: 文件路径。支持绝对路径、相对路径和 `~`。

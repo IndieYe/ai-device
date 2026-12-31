@@ -100,18 +100,17 @@ MCP 请求被取消时，服务停止等待该请求并保持连接可用；已�
 
 `edit_file` 按顺序在上一步结果中匹配非空 `oldText`，仅唯一匹配才替换（包含重叠位置）。多处匹配返回 `AMBIGUOUS_MATCH`，整批不写。`error.details` 提供从 0 开始的 `edit_index`、当前文本从 1 开始的候选行号 `match_lines`（同一行可重复），超过 20 处仅列前 20 处，`truncated=true`、`match_count=null`。请补足上下文后再提交。预演同样校验。
 
-`edit_file` 和 `insert_file` 默认不会返回 diff。只有显式传入 `include_diff=true` 时才会附带 diff；非必要情况下请保持关闭，以避免增加不必要的 token 消耗。
+`edit_file` 默认不会返回 diff。只有显式传入 `include_diff=true` 时才会附带 diff；非必要情况下请保持关闭，以避免增加不必要的 token 消耗。
 
-权限语义说明：对已有文件执行 `write_file` / `edit_file` / `insert_file` 时，会保留原文件的权限位（例如 executable bit）；新建文件时仍遵循系统默认创建权限（受 `umask` 影响）。
+权限语义说明：对已有文件执行 `write_file` / `edit_file` 时，会保留原文件的权限位（例如 executable bit）；新建文件时仍遵循系统默认创建权限（受 `umask` 影响）。
 
 ### 核心工具
 
 - `read_file(path, type="chars", offset=0, limit=null, direction="forward", max_chars=10000)` - 读取 UTF-8 文本文件；`type` 可选 `chars` / `lines`，`limit=null` 表示读取剩余范围；`offset` / `limit` 不得为负，`limit=0` 或偏移超出范围返回空内容。反向偏移从末尾计算，返回内容保持原顺序；超过 `max_chars` 时正向保留选区开头、反向保留选区末尾，范围统计仍表示截断前的选区；按行返回真实 1-based `line_range`，空范围为 `null`
 - `read_image(path, max_bytes=5242880)` - 读取服务所在机器上的图片并返回标准 MCP 图片内容；支持 PNG、JPEG、静态 WebP，按真实文件内容识别格式；单图默认及硬上限均为 5 MB，最多 4000 万像素，不支持动画图片
 - `write_file(path, content)` - 创建/覆盖文件（原子写入）；适合新建文件或整文件重写，返回精简元数据
-- `edit_file` / `insert_file` 按读取时的逻辑换行匹配，不改写范围外的换行。替换中的 LF 依次沿用原范围的换行，新增 LF 参考当前位置之后的首个换行（没有则参考文件首个），显式 CRLF 或 CR 原样写入。最终内容未变时不写盘。
+- `edit_file` 按读取时的逻辑换行匹配，不改写范围外的换行。替换中的 LF 依次沿用原范围的换行，新增 LF 参考当前位置之后的首个换行（没有则参考文件首个），显式 CRLF 或 CR 原样写入。最终内容未变时不写盘。
 - `edit_file(path, edits, dry_run=false, include_diff=false)` - 基于文本精确匹配的编辑；默认直接写入，仅在 `include_diff=true` 时返回 diff，建议只在预览或调试时开启
-- `insert_file(path, text, line=null, before=null, after=null, at_end=false, dry_run=false, include_diff=false)` - 按行号、锚点或文件末尾插入文本；锚点必须非空且唯一精确匹配（含重叠），重复时返回 `AMBIGUOUS_MATCH` 和 `match_lines`，不写入；`line` / `before` / `after` / `at_end` 必须且只能提供一种定位方式，仅在 `include_diff=true` 时返回 diff，建议只在预览或调试时开启。注意：`after` 是“插在匹配字符串之后”，不会自动跳过该行原有换行符；如果目标是“插到下一行”，请把换行包含进 `after` 锚点，或改用 `line` / `before`
 
 详细参数说明请参考工具的 docstring。
 
@@ -128,9 +127,6 @@ MCP 请求被取消时，服务停止等待该请求并保持连接可用；已�
 
 仅同进程内这两个入口的提交与恢复互斥，不隔离外部写入；复核与实际写入之间仍有竞争窗口。不是跨文件原子事务，不保证进程崩溃或断电时恢复。清理异常见 `warnings`（失败时位于 `error.details`）。
 
-
-`insert_file` 预演和实际插入使用相同模拟逻辑。正式提交前若检测到文件变化，返回 `FILE_CHANGED`，请重新读取并确认位置；预演不会锁定后续写入。
-
 直接依赖 `ai-device-fs` 可复用本地操作，不需要安装 FastMCP、启动服务器或提供 MCP 请求上下文。要运行 MCP 服务则安装 `ai-device-fs[mcp]`；源码开发使用 `uv sync --extra mcp`。
 
 ```python
@@ -146,10 +142,10 @@ preview = core.edit_file(
 )
 ```
 
-- 六个公共操作：`read_file`、`write_file`、`edit_file`、`insert_file`、`apply_patch`、`read_image`。
-- 文本操作返回 `FileResult`：`data` 是普通字典（保持既有成功/错误字段），`metadata` 保存路径和摘要。无需解析 JSON 字符串。`read_file` 错误为 `data["error"]`，写入/编辑/插入/patch 错误为 `data["success"] == False`；本阶段保留现有行为，不统一改写错误契约。
+- 五个公共操作：`read_file`、`write_file`、`edit_file`、`apply_patch`、`read_image`。
+- 文本操作返回 `FileResult`：`data` 是普通字典（保持既有成功/错误字段），`metadata` 保存路径和摘要。无需解析 JSON 字符串。`read_file` 错误为 `data["error"]`，写入/编辑/patch 错误为 `data["success"] == False`；本阶段保留现有行为，不统一改写错误契约。
 - 图片操作返回 `ImageResult`：`info` 包含原始 `bytes`、MIME、尺寸等，`path` 为设备本地路径；失败抛出带稳定错误码的 `ImageReadError`。Base64 与 MCP `ImageContent` 仅由适配层生成。
-- 核心导入不加载 `.env`、不创建目录、不初始化 MCP。编辑/插入的长 diff 可用 `temp_dir` 指定保存目录；省略时使用系统临时目录下的 `mcp-server-fs/`，仅在确实需要保存完整输出时创建。MCP 适配仍使用 `MCP_TEMP_DIR` 配置。
+- 核心导入不加载 `.env`、不创建目录、不初始化 MCP。编辑的长 diff 可用 `temp_dir` 指定保存目录；省略时使用系统临时目录下的 `mcp-server-fs/`，仅在确实需要保存完整输出时创建。MCP 适配仍使用 `MCP_TEMP_DIR` 配置。
 - 核心是同步本地 I/O。异步客户端应将完整操作放到线程池，不直接阻塞事件循环。设备身份、网络、任务重试与断线对账由设备层负责；返回路径属于执行所在机器。
 
 ## 执行位置与升级
@@ -188,7 +184,7 @@ tests/
 
 - `read_file`: 直接截断，使用 `offset` 和 `limit` 参数分段读取
 - `read_image`: 不截断、不压缩、不转换格式；超过大小或像素限制时直接失败
-- `edit_file` / `insert_file`: 当 `include_diff=true` 时，超长 diff 会保存到 `MCP_TEMP_DIR`，并在响应中返回临时文件路径，可用 `read_file` 分段读取
+- `edit_file`: 当 `include_diff=true` 时，超长 diff 会保存到 `MCP_TEMP_DIR`，并在响应中返回临时文件路径，可用 `read_file` 分段读取
 
 ## 使用建议
 

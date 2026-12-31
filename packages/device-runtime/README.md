@@ -6,17 +6,15 @@
 
 在 **操作端** 安装配套的 `ai-device[mcp,client]` 或 `ai-device[ops,client]`（三份匹配的 wheel）。`device-mcp` 不配置中心也可启动。`device-runtime ops run --device-id local -- /bin/pwd` 在启动命令的机器上执行；MCP 的 `local` 指 MCP 进程所在机器，不是浏览器。仅在受信任的本机 stdio 环境启用。不要将 `local` 用作远端设备 ID。
 
-`device_id` 必填。精确值 `local` 走本机，省略 `operation_id`，不提供去重和 `get_operation`；远端提交仍要求稳定的操作编号，连接失败不回落到本机。支持 run/bash/get 和读写、编辑、插入、读图；本机相对路径及默认 cwd 以调用进程工作目录为准。超时转后台使用返回的 `result.data.execution_id` 查询，如 `device-runtime ops get --device-id local --execution-id ID`。同账号的本机后台任务由独立进程管理，结果和输出保存在 `~/.device-runtime/local`。本机输出文件上限 100 MiB；新任务结束后保留 7 天，后续命令启动时至多每小时尝试一次清理（仅受管日志及记录）。旧布局、未标记结束的任务不自动删除。旧 Bash PID 由原服务收尾，不能作为 execution_id；过期或未知结果不要重放。本机结果标记 `location.namespace=local`。结果不明时核对实际副作用，不盲目重试。
+`device_id` 必填。精确值 `local` 走本机，省略 `operation_id`，不提供去重和 `get_operation`；远端提交仍要求稳定的操作编号，连接失败不回落到本机。支持 run/bash/get 和读写、编辑、读图；本机相对路径及默认 cwd 以调用进程工作目录为准。超时转后台使用返回的 `result.data.execution_id` 查询，如 `device-runtime ops get --device-id local --execution-id ID`。同账号的本机后台任务由独立进程管理，结果和输出保存在 `~/.device-runtime/local`。本机输出文件上限 100 MiB；新任务结束后保留 7 天，后续命令启动时至多每小时尝试一次清理（仅受管日志及记录）。旧布局、未标记结束的任务不自动删除。旧 Bash PID 由原服务收尾，不能作为 execution_id；过期或未知结果不要重放。本机结果标记 `location.namespace=local`。结果不明时核对实际副作用，不盲目重试。
 
-本机命令与文件参数使用独立校验，远端仍遵守原协议（整包 512 KiB，argv 256 项、单项 8192 字符）。本机 argv 最多 4096 项、合计 256 KiB；stdin 4 MiB，非空 Bash 源码 1 MiB。实际进程参数仍受操作系统限制，长命令可用 bash --command-file 从本地文件读取。写入和插入最多 4194304 字符；批量替换 1024 项、单段 1048576 字符；以上均受规范化 JSON 8 MiB 总预算约束。timeout 仍为 (0,300]，长任务用后台查询。宿主调用超时应留传输余量，例如 AI Assistant 的 Device 服务可配置 `tool_call_default_timeout_seconds` 和 `tool_call_max_timeout_seconds` 为 330，勿只改工具参数。
+本机命令与文件参数使用独立校验，远端仍遵守原协议（整包 512 KiB，argv 256 项、单项 8192 字符）。本机 argv 最多 4096 项、合计 256 KiB；stdin 4 MiB，非空 Bash 源码 1 MiB。实际进程参数仍受操作系统限制，长命令可用 bash --command-file 从本地文件读取。写入最多 4194304 字符；批量替换 1024 项、单段 1048576 字符；以上均受规范化 JSON 8 MiB 总预算约束。timeout 仍为 (0,300]，长任务用后台查询。宿主调用超时应留传输余量，例如 AI Assistant 的 Device 服务可配置 `tool_call_default_timeout_seconds` 和 `tool_call_max_timeout_seconds` 为 330，勿只改工具参数。
 
 补丁操作仅保留本机 CLI，不注册 MCP 工具。使用 `device-runtime ops apply-patch --device-id local --patch-file change.patch --dry-run` 预演，正式写入去掉预演选项。复用 FS 核心 `*** Begin Patch` / `*** End Patch` 格式，支持新增、更新、移动、删除；UTF-8 最多 4 MiB，路径相对操作端当前目录或绝对路径，不发往中心。CLI 也可 `--patch` 传文本或 `--patch-file -` 读标准输入。预演与正式调用不是同一事务。
 
 `edit_file` / `edit-file` 的唯一匹配检查由实际执行端的 FS 核心提供。新版逐条检查，遇到 `AMBIGUOUS_MATCH` 时整批不写，按候选行号补足上下文。旧客户端仍可能只改第一处；仅升级操作端不会改变远端行为。
 
-`insert_file` / `insert-file` 的 `before` 和 `after` 必须非空且唯一精确匹配；重复时返回 `AMBIGUOUS_MATCH`，不写入。旧执行端可能仍在第一处插入。
-
-MCP 拒绝未声明的工具参数；`write_file` 不支持预演，`edit_file` 和 `insert_file` 使用 `dry_run`。受信任的本机 stdio 宿主可通过请求元数据 `shell_env` 传递短时签名的 CLI 上下文，仅 `local` 命令按白名单使用；身份不作为工具参数、操作记录或远端请求字段，仍由宿主验签。未提供签名的普通本机命令不继承会话身份。
+MCP 拒绝未声明的工具参数；`write_file` 不支持预演，`edit_file` 使用 `dry_run`。受信任的本机 stdio 宿主可通过请求元数据 `shell_env` 传递短时签名的 CLI 上下文，仅 `local` 命令按白名单使用；身份不作为工具参数、操作记录或远端请求字段，仍由宿主验签。未提供签名的普通本机命令不继承会话身份。
 
 ## 运行版本查询（0.2.1 起）
 
@@ -49,7 +47,7 @@ editable 开发目录的修改须重新启动相应进程才能得到新快照�
   该头不含认证信息，诊断头缺失、超长（>512 字符）或格式错误时按未上报处理，不中断连接。
 - 设备列表新增 `runtime_version: {version, build_id} | null`，仅属于当前连接；旧端未上报、
   无效上报或离线时为 null，表示未知，不代表版本过旧。不会持久化或沿用离线设备的旧版本。
-- 版本识别不替代 capabilities：执行准入仍按已声明能力，不要求各端版本相同才能连接。
+- 版本识别不替代 capabilities：执行准入仍按已声明能力，不要求各端版本相同才能连接。旧版客户端握手中声明的专用文本插入能力会被忽略，不出现在新中心的设备列表，也不能提交此类操作。需要在文件中加内容时，请用唯一上下文做精确编辑。
 
 ### 设备系统信息
 
@@ -169,7 +167,7 @@ device-runtime instance restore --backup /absolute/new-backup --destination /abs
 {"operation_id":"demo-001","device_id":"laptop-one","action":"bash.execute","arguments":{"mode":"run","argv":["/bin/echo","hello device"],"cwd":"/tmp","timeout":60.0,"bytes":8192}}
 ```
 
-当前执行协议只有 `bash.execute` 和 `bash.get`；MCP 与 CLI 提供 `bash/run/get`。文件能力包括 `fs.read_file`、`fs.write_file`、`fs.edit_file`、`fs.insert_file`、`fs.read_image`。远端设备路径必须是绝对 POSIX 路径。
+当前执行协议只有 `bash.execute` 和 `bash.get`；MCP 与 CLI 提供 `bash/run/get`。文件能力包括 `fs.read_file`、`fs.write_file`、`fs.edit_file`、`fs.read_image`。远端设备路径必须是绝对 POSIX 路径。
 
 远端操作结果包含 `location.namespace=device` 和 `location.device_id`。`data.output_path` 等仍是**设备本地路径**，不能交给服务器本机FS打开。读取文本请提交目标设备的 `fs.read_file`。命令输出、读取长度、请求载荷、并发受理有明确上限。
 
@@ -236,10 +234,10 @@ device-runtime ops get-operation --device-id laptop-one --operation-id image-001
   --save-image ./download.png
 ```
 
-操作命令与当前 MCP 对齐：`version`、`list-devices`、`get-operation`、`bash`、`run`、`get`、`read-file`、`write-file`、`edit-file`、`insert-file`、`read-image`。不保留旧执行动作或 CLI 别名。
+除本机专用的 `apply-patch` 外，操作命令与 MCP 的对应能力如下（CLI `read-file` 对应 MCP `read_text`）：`version`、`list-devices`、`get-operation`、`bash`、`run`、`get`、`read-file`、`write-file`、`edit-file`、`read-image`。不保留旧执行动作或 CLI 别名。
 
 - `run` 使用 `--` 分隔原样 argv，无隐式 shell；`bash` 接收 `--command` 或 `--command-file`。标准输入支持 `--stdin`/`--stdin-file`。执行参数统一为 `--timeout`、`--timeout-behavior`、`--bytes` 和 `--output-limit-bytes`；`get --execution-id ID` 返回状态与输出尾部。
-- 写入支持互斥的 `--content`/`--content-file`；插入支持 `--text`/`--text-file`，以及 `--line`/`--before`/`--after`/`--at-end` 四选一；编辑支持 `--edits-json`/`--edits-file`（JSON 数组，元素为 `oldText/newText`）。本地输入文件均为 UTF-8，文件选项支持 `-`，受请求大小预算限制。编辑/插入支持 `--dry-run` 和 `--include-diff`。
+- 写入支持互斥的 `--content`/`--content-file`；编辑支持 `--edits-json`/`--edits-file`（JSON 数组，元素为 `oldText/newText`）。本地输入文件均为 UTF-8，文件选项支持 `-`，受请求大小预算限制。编辑支持 `--dry-run` 和 `--include-diff`。
 - 远端 `--path` 和显式 `--cwd` 必须是设备绝对 POSIX 路径。省略 `--cwd` 时使用目标设备执行账号的家目录；只有显式 `*-file` 输入和 `--save-image` 是本地路径。设备返回的 `output_path` 不在 CLI 本机打开。
 - 图片默认 JSON 保留 Base64；显式 `--save-image LOCAL_PATH` 在完整图片回执到达时保存原始字节，JSON 改为图片元数据与 `saved_to`。目标存在即拒绝，不创建父目录，不自动覆盖；未完成时不创建文件，继续查询原操作 ID。保存失败不触发远程重放。
 - 远端执行 ID 等于原操作 ID；后台查询使用 `get`，不接收 PID。状态和退出码以 `result.data` 为准。需要完整原始输出时在目标设备显式读取 `output_path`，不能把输出尾部当作无损游标。
@@ -262,7 +260,7 @@ device-runtime ops get-operation --device-id laptop-one --operation-id image-001
 
 操作端安装本包`mcp` extra，运行`device-mcp`或`python -m device_runtime.mcp_server`。远端走 HTTP；本机直连另需 `client` extra。MCP SDK限定宿主当前支持的v1系列。环境`DEVICE_RUNTIME_API_URL`为独立中心根URL或宿主`/device-runtime`URL，`DEVICE_RUNTIME_ADMIN_TOKEN`为操作Token。凭证由操作员/安全环境提供，禁止放入URL、命令参数或提交的MCP JSON。远程API必须HTTPS，不跟随重定向，不使用环境代理。
 
-公开 11 个工具：`get_version`、`list_devices`、`get_operation`、`bash`、`run`、`get`、`read_text`、`write_file`、`edit_file`、`insert_file`、`read_image`。宿主注册为 device 时使用 `device__run` 等完整名称；不公开 run_argv/start_task/get_task/read_task_output 别名。
+公开 10 个工具：`get_version`、`list_devices`、`get_operation`、`bash`、`run`、`get`、`read_text`、`write_file`、`edit_file`、`read_image`。宿主注册为 device 时使用 `device__run` 等完整名称；不公开 run_argv/start_task/get_task/read_task_output 别名。
 
 远端执行工具要求 device_id、稳定 operation_id。MCP 和 CLI 均可省略 cwd，由设备端解析为执行账号的家目录，不使用中心目录；不可用时失败。省略需要新版中心与客户端（连接时声明 `X-Device-Home-Cwd: 1`），旧设备仍须显式传 cwd。run 使用 argv，bash 使用 command（先 bash -n，可单独传 stdin）。共同支持 timeout（前台等待，默认60秒，0<timeout≤300）、timeout_behavior（默认 background，可选 kill）、bytes（0–131072，默认8192）、purpose。
 

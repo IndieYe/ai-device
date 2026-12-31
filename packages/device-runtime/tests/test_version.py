@@ -105,7 +105,14 @@ async def test_old_or_malformed_client_connects_without_identity(live_server, he
         url + "/v1/devices/laptop-one/connect", additional_headers=headers
     ) as socket:
         await socket.send(
-            json.dumps({"v": 1, "type": "hello", "capabilities": [], "platform": "linux"})
+            json.dumps(
+                {
+                    "v": 1,
+                    "type": "hello",
+                    "capabilities": ["fs.edit_file", "fs.insert_file"],
+                    "platform": "linux",
+                }
+            )
         )
         assert json.loads(await socket.recv()) == {
             "v": 1,
@@ -114,6 +121,7 @@ async def test_old_or_malformed_client_connects_without_identity(live_server, he
         }
         device = (await http.get("/v1/devices")).json()[0]
         assert device["online"] is True
+        assert device["capabilities"] == ["fs.edit_file"]
         assert device["runtime_version"] is None
         assert device["platform"] == "linux"
         assert device["system_info"] is None

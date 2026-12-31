@@ -16,14 +16,13 @@ async def test_direct(tmp_path, monkeypatch):
 
     for kind, args in [
         ("write_file", {"content": "hi"}),
-        ("insert_file", {"at_end": True, "text": "!"}),
         ("edit_file", {"edits": [{"oldText": "hi", "newText": "ok"}]}),
     ]:
         r = await execute_local(op("fs." + kind, path="file", **args))
         assert r["state"] == "succeeded"
     assert (await execute_local(op("fs.read_file", path="file")))["result"]["data"][
         "content"
-    ] == "ok!"
+    ] == "ok"
     r = await execute_local(
         op(
             "bash.execute",

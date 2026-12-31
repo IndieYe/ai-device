@@ -54,7 +54,6 @@ null 表示未上报或离线，不猜测版本。MCP `get_version` 查询 MCP �
 | `read_text` | `read-file` | chars/lines、offset/limit、direction、max_chars |
 | `write_file` | `write-file` | 写入可能覆盖，先核实路径与授权 |
 | `edit_file` | `edit-file` | 精确 oldText/newText，dry_run/include_diff |
-| `insert_file` | `insert-file` | line/before/after/at_end 恰好选一项；锚点须非空且唯一，旧客户端可能只匹配第一处 |
 | `read_image` | `read-image` | PNG/JPEG/WebP，最大 5 MiB |
 
 MCP 使用下划线参数（如 `timeout_behavior`），CLI 使用连字符（`--timeout-behavior`）。数值边界与结构校验以当前工具 Schema、CLI 帮助和协议为准；不把终端字符串规则套到 MCP 的严格整数类型。
@@ -74,8 +73,9 @@ device-ops get-operation --device-id DEVICE_ID --operation-id SAME_OPERATION_ID
 
 - 命令放在 `--` 后面，argv 原样传递，无隐式 shell；不要用拼接字符串悄悄引入 shell。需要 shell 时明确 argv 与副作用，并核实授权。
 - `--stdin TEXT` 与 `--stdin-file LOCAL_PATH` 互斥；文件选项支持 `-` 从标准输入读取，UTF-8 且有大小上限。
-- 写文件用 `--content` 或 `--content-file`；插入用 `--text` 或 `--text-file`；精确编辑用 `--edits-json` 或 `--edits-file`，JSON 为 `[{"oldText":"...","newText":"..."}]`。
-- 编辑/插入可用 `--dry-run --include-diff`。预演与实际修改是不同请求，使用不同 ID；这不是给失败或未知操作换 ID 重放的理由。
+- 写文件用 `--content` 或 `--content-file`；精确编辑用 `--edits-json` 或 `--edits-file`，JSON 为 `[{"oldText":"...","newText":"..."}]`。
+- 需要在指定位置加内容时，用唯一上下文和包含它的新文本做精确编辑。仅需追加时可用 `bash` 单独传 `stdin`，注意 `>>` 会新建缺失的文件。
+- 编辑可用 `--dry-run --include-diff`。预演与实际修改是不同请求，使用不同 ID；这不是给失败或未知操作换 ID 重放的理由。
 
 stdout（help 除外）为一个 JSON 对象 `{"ok":bool,"code":string,"data":...}`。回执在 `data` 下；默认成功或错误不会回显原请求。Bash 返回非零退出码不意味着输出为空，应读取对应 JSON，不用 `&&` 丢弃未完成回执。
 

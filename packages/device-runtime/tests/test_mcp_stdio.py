@@ -68,10 +68,9 @@ async def test_advertised_tool_names_use_server_namespace():
         "read_text",
         "write_file",
         "edit_file",
-        "insert_file",
         "read_image",
     }
-    assert len(tools) == 11
+    assert len(tools) == 10
 
 
 async def test_stdio_run_integer_contract(tmp_path):
@@ -253,10 +252,6 @@ async def test_unknown_arguments_rejected_before_dispatch(tmp_path):
                         "edits": [{"oldText": "original", "newText": "changed"}],
                         "dryRun": True,
                     },
-                ),
-                (
-                    "insert_file",
-                    {"path": str(target), "text": "changed", "at_end": True, "dryRun": True},
                 ),
                 ("run", {"argv": ["touch", str(tmp_path / "bad")], "workdir": str(tmp_path)}),
                 ("bash", {"command": "true", "script": "data"}),

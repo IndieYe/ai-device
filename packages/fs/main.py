@@ -5,12 +5,11 @@ This module intentionally keeps a minimal compatibility surface for older tests
 and integrations that still import tools from `main`.
 """
 
-from mcp_server_fs.cli import apply_patch, edit_file, insert_file, main, mcp, read_file, read_image, write_file
+from mcp_server_fs.cli import apply_patch, edit_file, main, mcp, read_file, read_image, write_file
 
 __all__ = [
     "apply_patch",
     "edit_file",
-    "insert_file",
     "main",
     "mcp",
     "read_file",

@@ -13,9 +13,7 @@ import pytest
 from mcp_server_fs.server import create_mcp
 
 
-TOOLS = {
-    "read_file", "read_image", "write_file", "edit_file", "insert_file"
-}
+TOOLS = {"read_file", "read_image", "write_file", "edit_file"}
 
 
 def _invoke(mcp, name, arguments):
@@ -50,7 +48,6 @@ def test_removed_host_is_rejected_before_file_operation(tmp_path, name, host):
         "read_image": {"path": str(target)},
         "write_file": {"path": str(target), "content": "changed"},
         "edit_file": {"path": str(target), "edits": [{"oldText": "original", "newText": "changed"}]},
-        "insert_file": {"path": str(target), "text": "changed", "at_end": True},
     }[name]
     mcp, _ = create_mcp()
     # All read/write entry paths use these helpers. Reaching them is a test failure.
