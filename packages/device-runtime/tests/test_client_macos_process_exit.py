@@ -105,8 +105,9 @@ def test_finite_natural_exit_observed_without_signals():
     reaper.start()
     try:
         wait_original_exit(identity, timeout=5)
-        assert child.returncode == 0
     finally:
         reaper.join(timeout=6)
         child.wait(timeout=5)
     assert not reaper.is_alive()
+    # The PID can disappear before the reaper stores the exit code in Popen.
+    assert child.returncode == 0
