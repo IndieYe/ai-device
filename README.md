@@ -2,6 +2,8 @@
 
 面向 AI agent 的设备访问与执行工具。客户端主动连接中心，agent 通过 MCP 执行命令、操作文件和查询结果。
 
+升级前请阅读 [0.5.0 操作 CLI 迁移说明](packages/device-runtime/README.md#050-升级说明)。
+
 ## 一个发行包，按角色安装
 
 `packages/device-runtime` 是唯一的 Python 项目，发行名 `ai-device`，导入名 `device_runtime`。Python >=3.13。命令入口为 `device-runtime` 和 `device-mcp`。仅访问远端安装 `ai-device[mcp]`，本机直连使用 `ai-device[mcp,client]`。其他角色、旧库迁移和回退见 [安装与升级边界](packages/device-runtime/README.md#安装与升级边界)。
@@ -16,7 +18,7 @@ uv run --no-sync python scripts/verify_artifacts.py
 uv run --no-sync python scripts/verify_delivery.py
 ```
 
-构建前请将旧 `dist` 另存。交付检查只接受一个 wheel 和一个同版源码包。`verify_artifacts.py` 从源码包重建 wheel，比对摘要并在仓库外验证安装版；`verify_delivery.py` 分别安装四种角色并使用临时中心、客户端及 MCP 验证，不连接真实设备。
+构建前请将旧 `dist` 另存。交付检查只接受一个 wheel 和一个同版源码包。`verify_artifacts.py` 从源码包重建 wheel，比对摘要并在仓库外验证安装版；`verify_delivery.py` 分别安装客户端、中心和 MCP 三种角色并使用临时中心、客户端及 MCP 验证，不连接真实设备。
 
 ## 文档
 

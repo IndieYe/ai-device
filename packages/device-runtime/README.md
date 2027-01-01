@@ -2,6 +2,14 @@
 
 独立的中心设备操作服务、可选的中心 Device MCP，以及 **无 AI、无 MCP** 的 macOS/Linux Python CLI 客户端。AI Assistant可显式启用设备服务挂载，默认关闭；没有Windows/桌面安装器。SQLite journal是设备操作与结果台账，不是AI会话存储。开发验收不代表真实部署已完成。
 
+## 0.5.0 升级说明
+
+**不兼容变更：移除设备操作 CLI。** 不再提供 `device-runtime ops`、`device-ops` 快捷入口和 `ops` 可选依赖。`device-runtime` 的中心、客户端管理及诊断命令保留。
+
+- AI 操作端改用 `device-mcp`，远端安装 `ai-device[mcp]`，同时需要本机直连则安装 `ai-device[mcp,client]`。升级包不会自动清理旧环境的快捷入口。
+- 旧脚本不能继续依赖 Shell 管道、退出码、`--save-image` 或本机 `apply-patch`。调用方应使用 MCP 工具或程序内共享 API，按回执确认执行结果。`edit_file` 只做精确文本替换，不解析补丁。
+- 远端继续使用原设备 ID 和操作编号对账。仅切换操作端不需要重新配对，也不会替换已部署的中心或客户端。
+
 ## 显式本机直连（macOS / Linux）
 
 在 **操作端** 安装配套的 `ai-device[mcp,client]`。`device-mcp` 不配置中心也可启动。MCP 的 `local` 指 MCP 进程所在机器，不是浏览器。仅在受信任的本机 stdio 环境启用。不要将 `local` 用作远端设备 ID。
