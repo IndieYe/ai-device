@@ -324,8 +324,9 @@ def create_mcp(url: str, token: str):
     ) -> CallToolResult:
         """Read PNG/JPEG/WebP on the explicit device (up to 5 MiB), local reads this host.
 
-        Returns acceptance, not a completion promise. Poll get_operation with the same
-        ID to receive standard MCP image content. No resizing or silent format conversion.
+        Local calls return directly; get_operation is remote only. Remote calls wait
+        briefly; if still pending, use get_operation with the original device and
+        operation IDs. Success includes MCP image content without resizing or conversion.
         """
         return operation_result(
             await submit_and_wait(

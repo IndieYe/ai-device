@@ -16,7 +16,7 @@
 
 `device_id` 必填。精确值 `local` 走本机，省略 `operation_id`，不提供去重和 `get_operation`；远端提交仍要求稳定的操作编号，连接失败不回落到本机。支持 run/bash/get 和读写、编辑、读图；本机相对路径及默认 cwd 以调用进程工作目录为准。超时转后台使用返回的 `result.data.execution_id` 查询，调用 `get(device_id="local", execution_id=ID)`。同账号的本机后台任务由独立进程管理，结果和输出保存在 `~/.device-runtime/local`。本机输出文件上限 100 MiB；新任务结束后保留 7 天，后续命令启动时至多每小时尝试一次清理（仅受管日志及记录）。旧布局、未标记结束的任务不自动删除。旧 Bash PID 由原服务收尾，不能作为 execution_id；过期或未知结果不要重放。本机结果标记 `location.namespace=local`。结果不明时核对实际副作用，不盲目重试。
 
-本机命令与文件参数使用独立校验，远端仍遵守原协议（整包 512 KiB，argv 256 项、单项 8192 字符）。本机 argv 最多 4096 项、合计 256 KiB；stdin 4 MiB，非空 Bash 源码 1 MiB。实际进程参数仍受操作系统限制，长命令可通过 `bash` 的 `command` 传入。写入最多 4194304 字符；批量替换 1024 项、单段 1048576 字符；以上均受规范化 JSON 8 MiB 总预算约束。timeout 仍为 (0,300]，长任务用后台查询。宿主调用超时应留传输余量，例如 AI Assistant 的 Device 服务可配置 `tool_call_default_timeout_seconds` 和 `tool_call_max_timeout_seconds` 为 330，勿只改工具参数。
+本机命令与文件参数使用独立校验，远端仍遵守原协议（整包 512 KiB，argv 256 项、单项 8192 字符，写入 262144 字符，编辑 64 项、每个 oldText/newText 最多 65536 字符）。本机 argv 最多 4096 项、合计 256 KiB；stdin 4 MiB，非空 Bash 源码 1 MiB。实际进程参数仍受操作系统限制，长命令可通过 `bash` 的 `command` 传入。写入最多 4194304 字符；批量替换 1024 项、单段 1048576 字符；以上均受规范化 JSON 8 MiB 总预算约束。timeout 仍为 (0,300]，长任务用后台查询。宿主调用超时应留传输余量，例如 AI Assistant 的 Device 服务可配置 `tool_call_default_timeout_seconds` 和 `tool_call_max_timeout_seconds` 为 330，勿只改工具参数。
 
 `edit_file` 的唯一匹配检查由实际执行端的 FS 核心提供。新版逐条检查，遇到 `AMBIGUOUS_MATCH` 时整批不写，按候选行号补足上下文。旧客户端仍可能只改第一处；仅升级操作端不会改变远端行为。
 
@@ -175,7 +175,7 @@ MCP 的 `run`、`bash` 可用 `purpose` 以一句简短中文说明命令目的�
 
 默认等待到期后原命令继续运行，result.data.code=BACKGROUND，远端 execution_id 等于原 operation_id。使用 get(device_id, execution_id, timeout=0, bytes=200) 查询当前状态与输出尾部；timeout 可为0–300秒，只等待不取消。短 HTTP 请求组成等待，不将网络超时当作执行超时。提交不确定先 get_operation 原ID，禁止换ID重放。get 内部生成查询ID；遇到不确定保留返回的查询ID进行对账。
 
-执行完成看 result.data.state、exit_code，外层 state 是操作回执状态。网络/客户端故障可能 unknown；客户端重启不接管 PID。output_path 属于设备，需要完整输出时通过同设备 read_text 读取。
+执行完成看 result.data.state、exit_code，外层 state 是操作回执状态。网络/客户端故障可能 unknown；客户端重启不接管 PID。预览截断时用同设备 read_text 分段读取 output_path。若报 OUTPUT_LIMIT_EXCEEDED，命令因输出超限被终止，落盘文件不保证完整。
 
 ## 内部后台任务与恢复
 
