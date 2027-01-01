@@ -36,4 +36,4 @@ description: 通过 Device MCP 查询设备、执行本机及远程命令、处�
 - `read_text` 分段读取文本，`read_image` 读取 PNG、JPEG、WebP。路径属于目标设备，不是中心或其他设备的路径。
 - 本机文件操作直接检查返回结果，不支持 `get_operation`。远端读写、编辑和读图会先短暂等待；回执仍在途时，用 `get_operation(device_id, operation_id)` 查询原操作，不重复提交。读图成功时查看 MCP 图片内容。
 - `write_file` 可能覆盖内容。`edit_file` 按顺序执行，每步的 `oldText` 要在上一步结果中唯一匹配。新版遇到多处匹配会拒绝整批写入，旧客户端可能只改第一处。补足上下文，必要时先 `dry_run`；远端预演与写入用不同 ID，写后读回核实。
-- MCP Schema 只是入口校验。本机与远端分别限制字段和序列化整包大小，字符数不等于字节数。例如 `edit_file` 本机最多 1024 项，远端最多 64 项，远端整包还须在 512 KiB 以内。详见 [运行时指南](../../packages/device-runtime/README.md)。
+- MCP Schema 只是入口校验。本机与远端分别限制字段和序列化整包大小，字符数不等于字节数。例如 `edit_file` 本机最多 1024 项，远端最多 64 项，远端整包还须在 512 KiB 以内。
