@@ -208,6 +208,8 @@ client is busy with active tasks; retry when tasks finish; service kept running
 
 看到这条说明**任务仍在跑，服务没被动过**。等任务完成后再执行同一条 `dpkg -i` 即可。
 
+新版 DEB 在升级停机检查通过后、解包前，清理私有运行时中旧 `mcp_server_fs` 和 `mcp_server_bash` 已知目录下的 `__pycache__/*.pyc`，并尝试移除空目录。其他文件和符号链接保留。若仍有目录非空警告，请核对残留内容和实际运行版本，不要直接删除整个目录。
+
 ### 不要经客户端自己的通道执行升级
 
 空闲判定是 `active_requests == 0 && active_tasks == 0`，而**任何通过该客户端执行的命令都计入 `active_requests`**，包括远程执行通道。从客户端通道里跑 `dpkg -i` / `rpm -Uvh`，执行这条命令的客户端自己就成了障碍：它要等一个空闲实例，而它正忙着跑这条命令。
