@@ -2,7 +2,7 @@
 
 面向 AI agent 的设备访问与执行工具。客户端主动连接中心，agent 通过 MCP 执行命令、操作文件和查询结果。
 
-升级前请阅读 [0.5.0 操作 CLI 迁移说明](packages/device-runtime/README.md#050-升级说明)。
+请阅读 [0.5.1 升级说明](packages/device-runtime/README.md#051-升级说明)。从 0.5.0 之前的版本升级时，另请阅读 [0.5.0 操作 CLI 迁移说明](packages/device-runtime/README.md#050-升级说明)。
 
 ## 一个发行包，按角色安装
 
