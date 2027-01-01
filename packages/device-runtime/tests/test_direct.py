@@ -120,7 +120,7 @@ async def test_concurrent_failure_and_env(tmp_path, monkeypatch):
 
     monkeypatch.setenv("HOME", str(tmp_path))
     keys = [
-        "CUSTOM_TEST_TOKEN",
+        "DEVICE_RUNTIME_API_URL",
         "BASH_CALLER_CONTEXT_TOKEN",
         "DEVICE_RUNTIME_ADMIN_TOKEN",
         "DEVICE_RUNTIME_TOKEN",
@@ -143,7 +143,7 @@ async def test_concurrent_failure_and_env(tmp_path, monkeypatch):
                 "timeout": 0.05,
             },
         )
-        r = await execute_local(op, token_env=keys[0])
+        r = await execute_local(op)
         return r["result"]["data"]["execution_id"]
 
     ids = await asyncio.gather(launch(0), launch(7))

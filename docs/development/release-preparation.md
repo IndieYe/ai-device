@@ -7,11 +7,11 @@
 - 新版本只构建 `ai-device`：一份 wheel、一份同版 sdist。旧的文件与命令包不重发、不撤回，也不作为新发布的前置条件。不要混用旧 `dist/` 和报告。原生客户端只接收同一发行包的一个 wheel；运行指纹覆盖两个内置核心。
 - `prepare` 检查源码、重建摘要、最小角色、临时连通和准确的 10 项 MCP 工具；再用 `scripts/release_artifacts.py preflight --group device` 检查整理后的 `release/`。只有 PyPI 精确版本接口返回 404 才表示尚未占用。
 - `publish=true` 会重新构建。核对**该次**提交、清单和两份报告，确认 `pypi-device` 环境保护和 PyPI Trusted Publisher 有效。只有 `publish-device` 可在审批后上传，复核提交、两文件摘要与版本占用，不再构建。上传后核对公开文件集合、撤回状态、元数据和下载摘要，再从 PyPI 干净安装验收。
-- 出错或结果未知先对账，不重试上传、不跳过已存在文件。预演不能证明有发布权限。历史六文件恢复只认原冻结清单，不可用来补发新版本。
+- 出错或结果未知先对账，不重试上传、不跳过已存在文件。预演不能证明有发布权限。
 
 ## D1 本地发布准备（历史记录）
 
-> 以下为首次发布及其恢复过程的历史记录，不是当前默认发布范围。`recover-release.yml` 仅适用于当时冻结的候选，不能用于新版本。
+> 以下为首次发布及其恢复过程的历史记录，不是当前默认发布范围。一次性恢复工作流 `recover-release.yml` 已移除，以下命令和审批配置不适用于当前发布。
 
 日期：2026-10-22。状态：本地制品准备及验证完成；外部权限和发布授权未收口，D1整体发布准入仍有阻塞。没有推送、创建远程tag/release、上传PyPI或切换宿主。
 
@@ -106,7 +106,9 @@ PyPI Pending Publisher 的唯一键为owner、repository、workflow、environmen
 
 三个上传job各自经过Environment审批，需要逐包批准。上游公共下载核验失败时，下游依赖默认success条件停止；不使用always绕过失败。剩余两个Environment与发布者待另行授权配置。原单job独审PASS不覆盖本次增量，调整后需限定复核。
 
-## 固定候选的 FS / Device 恢复流程（实现不等于获准发布）
+## 固定候选的 FS / Device 恢复流程（历史记录，已退役）
+
+> 退役前已核对 PyPI：`ai-device-fs` 0.2.0 与 `ai-device` 0.2.2 的 wheel、源码包摘要均与原冻结清单一致。
 
 `recover-release.yml` 只用于首次正式 run `39883225536` 的剩余两包。
 默认 `publish=false`，仅手动、仅本仓 main；与原发布共用 `pypi-release` 并发组。

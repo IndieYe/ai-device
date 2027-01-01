@@ -71,7 +71,7 @@ _CONTEXT_KEYS = (
 )
 
 
-def _command_env(shell_env, token_env):
+def _command_env(shell_env):
     # The stdio host supplies per-call metadata. Never inherit a previous caller,
     # accept arbitrary environment overrides or persist context in an Operation.
     env = os.environ.copy()
@@ -94,14 +94,12 @@ def _command_env(shell_env, token_env):
         "DEVICE_RUNTIME_TOKEN",
         "DEVICE_RUNTIME_API_URL",
         "BASH_CALLER_CONTEXT_TOKEN",
-        token_env,
     ):
-        if key:
-            env.pop(key, None)
+        env.pop(key, None)
     return env
 
 
-async def execute_local(op, *, token_env=None, shell_env=None):
+async def execute_local(op, *, shell_env=None):
     if op.device_id != "local":
         raise ValueError("explicit local device required")
     from .command_executor import require_client
@@ -117,7 +115,7 @@ async def execute_local(op, *, token_env=None, shell_env=None):
             return {"device_id": "local", "state": state, "result": result}
         finally:
             await executor.aclose()
-    env = _command_env(shell_env, token_env)
+    env = _command_env(shell_env)
     # Keep the command's output streams independent from MCP stdio. In particular
     # no inherited pipe may keep the caller waiting after BACKGROUND is returned.
     args = [sys.executable, *(["-I"] if sys.flags.isolated else ["-P"]), "-m", __name__]

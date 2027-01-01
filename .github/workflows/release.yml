@@ -46,7 +46,7 @@ jobs:
           set -e
           (cd packages/device-runtime && ../../.venv/bin/python -m pytest -q --basetemp=/tmp/pt/device-runtime)
           uv run --no-sync python -m pytest tests/test_release_version_consistency.py tests/test_stage_c_tools.py tests/test_client_install.py tests/test_release_artifacts.py -q --basetemp=/tmp/pt/tools
-          uv run --no-sync --with pyyaml python -m pytest tests/test_release_workflow.py tests/test_recover_release.py -q --basetemp=/tmp/pt/workflow
+          uv run --no-sync --with pyyaml python -m pytest tests/test_release_workflow.py -q --basetemp=/tmp/pt/workflow
       - run: uv build --package ai-device
       - run: uv run --isolated --no-project --with twine python -m twine check dist/*
       - run: uv run --no-sync python scripts/verify_artifacts.py

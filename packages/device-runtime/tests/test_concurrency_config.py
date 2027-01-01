@@ -217,16 +217,6 @@ def test_retired_actions_rejected(action):
         Operation(device_id="test", operation_id="retired", action=action, arguments={})
 
 
-@pytest.mark.parametrize("command", ["run-argv", "start-task", "get-task", "read-task-output"])
-def test_retired_cli_rejected(command, monkeypatch):
-    from device_runtime.cli import main
-
-    monkeypatch.setattr(sys, "argv", ["device-runtime", "ops", command])
-    with pytest.raises(SystemExit) as exc:
-        main()
-    assert exc.value.code == 2
-
-
 @pytest.mark.parametrize(
     "mode,input",
     [

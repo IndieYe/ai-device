@@ -1,5 +1,7 @@
 # Device 原生安装、配对与远程升级：P0 冻结设计
 
+> 历史设计：下文的 `device-ops` 示例不是现行接口。0.5.0 已移除设备操作 CLI，不能据此推断 MCP 支持这些升级动作。
+>
 > 日期：2026-10-26。阶段：P0 设计完成，P1 尚未开始。
 > 用户已认可首选方案，并要求先完成 P0。本文冻结本期产品与动作契约，不表示已实现或实机验收。
 > 权威需求：ai-assistant `doc/requirements/device-native-installation-pairing-and-remote-upgrade.md`，提交 `7be75392c352151d6cb29cbdad2770f2694dcedd`。
