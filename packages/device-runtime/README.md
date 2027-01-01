@@ -7,7 +7,7 @@
 **不兼容变更：移除设备操作 CLI。** 不再提供 `device-runtime ops`、`device-ops` 快捷入口和 `ops` 可选依赖。`device-runtime` 的中心、客户端管理及诊断命令保留。
 
 - AI 操作端改用 `device-mcp`，远端安装 `ai-device[mcp]`，同时需要本机直连则安装 `ai-device[mcp,client]`。升级包不会自动清理旧环境的快捷入口。
-- 旧脚本不能继续依赖 Shell 管道、退出码、`--save-image` 或本机 `apply-patch`。调用方应使用 MCP 工具或程序内共享 API，按回执确认执行结果。`edit_file` 只做精确文本替换，不解析补丁。
+- 旧脚本不能继续依赖 Shell 管道、退出码、`--save-image` 或本机 `apply-patch`。调用方应使用 MCP 工具或程序内共享 API，按回执确认执行结果。内部 Python 补丁模块也已移除；`edit_file` 只做单文件精确文本替换，不解析补丁。
 - 远端继续使用原设备 ID 和操作编号对账。仅切换操作端不需要重新配对，也不会替换已部署的中心或客户端。
 
 ## 显式本机直连（macOS / Linux）

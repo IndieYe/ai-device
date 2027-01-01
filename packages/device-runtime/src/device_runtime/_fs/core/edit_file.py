@@ -7,10 +7,9 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from ..commit import (
-    Change,
     CommitError,
     FileChangedError,
-    commit_changes,
+    commit_edit,
     read_snapshot,
 )
 from ..path_utils import validate_path
@@ -105,9 +104,7 @@ def edit_file(
             ],
         )
         if not dry_run and modified_content != content:
-            response["warnings"] = commit_changes(
-                {file_path: Change(snapshot, modified_content.encode("utf-8"))}
-            )
+            response["warnings"] = commit_edit(file_path, snapshot, modified_content.encode("utf-8"))
         return FileResult(
             data=response,
             metadata={
@@ -138,7 +135,7 @@ def edit_file(
             ),
             metadata={"path": path, "error_code": code},
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - return structured errors at the tool boundary
         response = build_error_response(
             code="EDIT_FILE_ERROR",
             message="Failed to edit file",

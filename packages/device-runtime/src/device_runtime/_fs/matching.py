@@ -1,4 +1,4 @@
-"""Exact matching shared by text edits and patch hunks."""
+"""Exact matching for text edits."""
 
 from dataclasses import dataclass
 
@@ -32,9 +32,7 @@ class AmbiguousMatchError(ValueError):
         }
 
 
-def find_unique_match(
-    content: str, old_text: str, *, allow_missing_final_newline: bool = False
-) -> MatchResult | None:
+def find_unique_match(content: str, old_text: str) -> MatchResult | None:
     """Return the unique span or None; reject empty and ambiguous searches."""
     if not old_text:
         raise ValueError("Empty search text")
@@ -48,16 +46,6 @@ def find_unique_match(
         pos = content.find(old_text, pos + 1)
 
     length = len(old_text)
-    # A patch's last line can also match an unterminated EOF. It competes
-    # with full matches, including when it is the 21st candidate.
-    if (
-        allow_missing_final_newline
-        and length > 1
-        and old_text.endswith("\n")
-        and content.endswith(old_text[:-1])
-    ):
-        length -= 1
-        positions.append(len(content) - length)
     if len(positions) > 1:
         raise AmbiguousMatchError(content, positions)
     return MatchResult(positions[0], length) if positions else None

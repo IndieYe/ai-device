@@ -130,12 +130,13 @@ def test_built_wheel_runs_without_mcp_or_import_side_effects(tmp_path, client_py
             assert core.read_file(str(path)).data["content"] == "first"
             assert core.edit_file(str(path), [{"oldText":"first","newText":"second"}]).data["success"]
             assert path.read_text() == "second"
-            patch = f"*** Begin Patch\\n*** Add File: {root / 'added.txt'}\\n+added\\n*** End Patch"
-            assert core.apply_patch(patch).data["success"]
+            assert not hasattr(core, "apply_patch")
+            assert importlib.util.find_spec("device_runtime._fs.core.apply_patch") is None
+            assert importlib.util.find_spec("device_runtime._fs.patch") is None
             image = root / "image.png"
             PIL.Image.new("RGB", (1, 1)).save(image)
             assert core.read_image(str(image)).info.data == image.read_bytes()
-        print("standalone wheel: five operations passed")
+        print("standalone wheel: four operations passed")
     """)
     executed = subprocess.run(
         [
@@ -152,4 +153,4 @@ def test_built_wheel_runs_without_mcp_or_import_side_effects(tmp_path, client_py
         timeout=120,
     )
     assert executed.returncode == 0, executed.stdout + executed.stderr
-    assert "five operations passed" in executed.stdout
+    assert "four operations passed" in executed.stdout

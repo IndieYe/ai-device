@@ -5,7 +5,6 @@ ImageResult with original validated bytes and raise ImageReadError on failure.
 """
 
 from ..image_utils import ImageReadError
-from .apply_patch import apply_patch
 from .edit_file import edit_file
 from .read_file import read_file
 from .read_image import read_image
@@ -16,7 +15,6 @@ __all__ = [
     "FileResult",
     "ImageReadError",
     "ImageResult",
-    "apply_patch",
     "edit_file",
     "read_file",
     "read_image",

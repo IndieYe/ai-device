@@ -59,30 +59,18 @@ def _splice(content: str, start: int, end: int, text: str) -> str:
 def simulate_edits(
     content: str,
     replacements: Iterable[tuple[str, str]],
-    *,
-    allow_missing_final_newline: bool = False,
 ) -> str:
     """Apply (old, new) pairs lazily, matching against each preceding result."""
     for index, (old, new) in enumerate(replacements):
         if not old:
             raise SimulationError(index, "empty")
         try:
-            match = find_unique_match(
-                content if allow_missing_final_newline else _logical(content),
-                old if allow_missing_final_newline else _logical(old),
-                allow_missing_final_newline=allow_missing_final_newline,
-            )
+            match = find_unique_match(_logical(content), _logical(old))
         except AmbiguousMatchError as exc:
             raise SimulationError(index, "ambiguous", exc.details) from exc
         if match is None:
             raise SimulationError(index, "missing")
-        # A patch can consume one fewer character than len(old) at EOF.
-        if allow_missing_final_newline:
-            # Patch execution owns its own newline policy.
-            content = (
-                content[: match.index] + new + content[match.index + match.length :]
-            )
-        elif old != new:
+        if old != new:
             start = _raw_offset(content, match.index)
             end = _raw_offset(content, match.index + match.length)
             content = _splice(content, start, end, new)

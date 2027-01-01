@@ -33,15 +33,6 @@ def test_local_text_operations_and_plain_results(tmp_path):
     edited = core.edit_file(str(target), [{"oldText": "alpha", "newText": "first"}])
     assert edited.data["summary"]["edits_applied"] == 1
     assert target.read_text() == "first\nbeta\n"
-    patched = core.apply_patch(
-        f"*** Begin Patch\n*** Update File: {target}\n@@\n-first\n+changed\n*** End Patch"
-    )
-    assert patched.data["success"] is True
-    assert patched.metadata["summary"] == "Update file.txt"
-    assert target.read_text().startswith("changed\n")
-    deleted = core.apply_patch(f"*** Begin Patch\n*** Delete File: {target}\n*** End Patch")
-    assert deleted.data["success"] is True
-    assert not target.exists()
 
 
 def test_local_errors_and_atomic_write_failure(tmp_path):
@@ -51,7 +42,6 @@ def test_local_errors_and_atomic_write_failure(tmp_path):
     failed_edit = core.edit_file(str(target), [{"oldText": "absent", "newText": "other"}])
     assert failed_edit.data["success"] is False
     assert target.read_text() == "original"
-    assert core.apply_patch("not a patch").data["success"] is False
     with patch("device_runtime._fs.io_utils.os.replace", side_effect=OSError("replace failed")):
         failed_write = core.write_file(str(target), "replacement")
     assert failed_write.data["error"]["code"] == "WRITE_FILE_ERROR"

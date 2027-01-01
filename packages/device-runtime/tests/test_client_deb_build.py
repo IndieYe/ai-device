@@ -276,6 +276,7 @@ def _preinst(tmp_path, action="upgrade", guard=None):
 @pytest.mark.parametrize("pilot", [False, True])
 def test_upgrade_removes_retired_caches_before_unpack(tmp_path, pilot):
     dirs = [
+        "device_runtime/_fs/patch",
         "mcp_server_fs/core",
         "mcp_server_fs/patch",
         "mcp_server_fs",
@@ -295,13 +296,18 @@ def test_upgrade_removes_retired_caches_before_unpack(tmp_path, pilot):
         for name in dirs:
             (tmp_path / name / "__init__.py").unlink()
             (tmp_path / name).rmdir()
-    assert not list(tmp_path.iterdir())
+    assert list(tmp_path.iterdir()) == [tmp_path / "device_runtime"]
+    assert not list((tmp_path / "device_runtime/_fs").iterdir())
     assert _preinst(tmp_path).returncode == 0
 
 
 def test_upgrade_does_not_follow_links_or_sweep_unrelated_files(tmp_path):
     outside = tmp_path / "device_runtime/__pycache__"
     outside.mkdir(parents=True)
+    external = tmp_path / "external/patch/__pycache__"
+    external.mkdir(parents=True)
+    (external / "keep.pyc").touch()
+    (tmp_path / "device_runtime/_fs").symlink_to(tmp_path / "external")
     keep = outside / "live.pyc"
     keep.write_bytes(b"keep")
     fs = tmp_path / "mcp_server_fs"
@@ -315,6 +321,7 @@ def test_upgrade_does_not_follow_links_or_sweep_unrelated_files(tmp_path):
     (fs / "patch/__pycache__").symlink_to(outside)
     (tmp_path / "mcp_server_bash").symlink_to(outside.parent)
     assert _preinst(tmp_path).returncode == 0
+    assert (external / "keep.pyc").exists()
     assert keep.read_bytes() == b"keep"
     assert (cache / "link.pyc").is_symlink()
     assert (cache / "notes").exists() and (fs / "local.pyc").exists()

@@ -37,12 +37,13 @@ site=/opt/ai-device-client/runtime/lib/python3.13/site-packages
 [ -d "$site" ] || exit 0
 [ "$(cd -P "$site" && pwd -P)" = "$site" ] || exit 0
 
-# Only the five retired directories, children first. Earlier pilot installs
+# Only retired directories, children first. Earlier pilot installs
 # may already have removed the sources, leaving just the cache directories.
 for module in mcp_server_fs/core mcp_server_fs/patch mcp_server_fs \
-              mcp_server_bash/backends mcp_server_bash; do
+              mcp_server_bash/backends mcp_server_bash device_runtime/_fs/patch; do
     dir=$site/$module
     [ -d "$dir" ] && [ ! -L "$site/${module%%/*}" ] && [ ! -L "$dir" ] || continue
+    [ ! -L "${dir%/*}" ] || continue
     cache=$dir/__pycache__
     if [ -d "$cache" ] && [ ! -L "$cache" ]; then
         for file in "$cache"/*.pyc; do
