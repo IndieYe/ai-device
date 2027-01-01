@@ -59,7 +59,7 @@ def test_one_workspace_member_and_no_retired_dependencies():
         "ai-device"
     }
     extras = project["optional-dependencies"]
-    assert set(extras) == {"client", "mcp", "server", "ops"}
+    assert set(extras) == {"client", "mcp", "server"}
     for role, items in {"base": project["dependencies"], **extras}.items():
         deps = {canonicalize_name(r.name): r for r in map(Requirement, items)}
         assert not {"ai-device-bash", "ai-device-fs", "fastmcp"}.intersection(deps)

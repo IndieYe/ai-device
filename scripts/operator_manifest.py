@@ -30,30 +30,20 @@ def build(release):
         r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", release.name
     ):
         raise ValueError("invalid release directory")
-    roles = {}
-    for role in ("mcp", "ops"):
-        relative = f"{role}/venv/bin/python"
-        result = subprocess.run(
-            [str(release / relative), "-I", "-B", "-c", PROBE],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=30,
-        )
-        inventory = json.loads(result.stdout)
-        packages = {
-            p["name"].lower().replace("_", "-"): p["version"]
-            for p in inventory["packages"]
-        }
-        if "ai-device" not in packages:
-            raise ValueError("ai-device not installed")
-        roles[role] = {"python": relative, **inventory}
-    versions = [
-        {p["name"]: p["version"] for p in r["packages"]}.get("ai-device")
-        for r in roles.values()
-    ]
-    if versions[0] != versions[1] or versions[0] is None:
-        raise ValueError("role versions differ")
+    relative = "mcp/venv/bin/python"
+    result = subprocess.run(
+        [str(release / relative), "-I", "-B", "-c", PROBE],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    inventory = json.loads(result.stdout)
+    packages = {
+        p["name"].lower().replace("_", "-"): p["version"] for p in inventory["packages"]
+    }
+    if "ai-device" not in packages:
+        raise ValueError("ai-device not installed")
     wheels = []
     device_wheels = []
     for path in sorted((release / "wheels").glob("*.whl")):
@@ -85,15 +75,14 @@ def build(release):
     if len(device_wheels) != 1:
         raise ValueError("exactly one ai-device wheel required")
     version, files = device_wheels[0]
-    if version != versions[0] or not files:
+    if version != packages["ai-device"] or not files:
         raise ValueError("wheel identity mismatch")
-    for role in roles.values():
-        if role["runtime_files"] != files:
-            raise ValueError("installed runtime differs from wheel")
+    if inventory["runtime_files"] != files:
+        raise ValueError("installed runtime differs from wheel")
     return {
         "schema_version": 1,
         "release_id": release.name,
-        "roles": roles,
+        "roles": {"mcp": {"python": relative, **inventory}},
         "wheels": wheels,
     }
 

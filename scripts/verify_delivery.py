@@ -19,7 +19,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 ROLE_EXTRAS = {
-    "ops": ("ops", "from device_runtime.operations_cli import main"),
     "client": (
         "client",
         "import device_runtime._fs.core, device_runtime._bash.core, psutil",

@@ -255,14 +255,10 @@ bootout 后先按上述人工门禁查询 `system/$DAEMON_LABEL`，确认对象�
 
 ### 4.1 正式远程命令与身份
 
-控制端先检查帮助和设备列表，再使用新唯一操作 ID 下发命令：
+控制端通过 MCP `list_devices` 核实设备和能力，再用 `run` 下发以下参数（替换设备与操作编号）：
 
-```bash
-device-ops list-devices --offset 0 --limit 20
-device-ops run --help
-# 将设备ID、操作ID和目录替换为已确认值。
-device-ops run --device-id '<DEVICE_ID>' --operation-id '<NEW_UNIQUE_ID>' \
-  --cwd / --timeout 20 -- /bin/sh -c 'id -un; launchctl managername'
+```json
+{"device_id":"<DEVICE_ID>","operation_id":"<NEW_UNIQUE_ID>","cwd":"/","timeout":20,"argv":["/bin/sh","-c","id -un; launchctl managername"]}
 ```
 
 应返回目标用户、`Aqua` 和成功退出码。可选管理员配置的验收见 [配套指南](macos-optional-tools.md)，不属于 Device 基础验收。

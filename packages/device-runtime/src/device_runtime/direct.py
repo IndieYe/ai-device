@@ -1,6 +1,6 @@
 """Explicit local operations. No center credentials, HTTP or operation replay.
 
-A command owner survives the short CLI process while Bash drains a background
+A command owner survives the initiating request while Bash drains a background
 command. Only background results need a cross-process snapshot, never a PID.
 """
 
@@ -101,20 +101,6 @@ def _command_env(shell_env, token_env):
     return env
 
 
-async def local_patch(device_id, patch, dry_run):
-    if device_id != "local" or type(dry_run) is not bool or len(patch.encode()) > 4 * 1024**2:
-        raise ValueError("invalid local patch")
-    from .command_executor import require_client
-
-    require_client()
-    from ._fs.core import apply_patch
-
-    data = (await asyncio.to_thread(apply_patch, patch, dry_run=dry_run)).data
-    return _receipt(
-        "fs.apply_patch", {**data, "state": "succeeded" if data["success"] else "failed"}
-    )
-
-
 async def execute_local(op, *, token_env=None, shell_env=None):
     if op.device_id != "local":
         raise ValueError("explicit local device required")
@@ -157,7 +143,7 @@ def _submit(args, env, payload):
             raise OSError("local execution owner failed; check effects before retrying")
         return json.loads(line)
     finally:
-        # CLI may exit immediately; a long-lived MCP still needs to reap children.
+        # A long-lived MCP still needs to reap children.
         if process.poll() is None:
             threading.Thread(target=process.wait, daemon=True).start()
 

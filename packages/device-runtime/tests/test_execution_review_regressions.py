@@ -3,7 +3,6 @@
 import asyncio
 import sys
 import time
-from types import SimpleNamespace
 
 import pytest
 
@@ -86,28 +85,6 @@ async def test_get_zero_wait_and_positive_deadline(monkeypatch):
         assert waits[-1] == 0
     finally:
         await api._http.aclose()
-
-
-def test_cli_preserves_uncertain_query_id(monkeypatch, capsys):
-    from device_runtime import operations_cli as cli
-
-    async def fail(_):
-        exc = DeviceAPIError("operation_result_uncertain", "query-stable")
-        exc.execution_id = "original"
-        raise exc
-
-    monkeypatch.setattr(cli, "execute", fail)
-    assert (
-        cli.run_operations(
-            SimpleNamespace(device_id="test", operation_id=None, execution_id="original")
-        )
-        == 6
-    )
-    import json
-
-    result = json.loads(capsys.readouterr().out)
-    assert result["data"]["operation_id"] == "query-stable"
-    assert result["data"]["execution_id"] == "original"
 
 
 async def test_completed_monitors_are_removed(tmp_path):

@@ -56,7 +56,7 @@ def validate_candidate(root):
     }:
         raise ValueError("rebuilt wheels differ from candidate")
     if (
-        set(delivery["minimal_roles"]) != {"client", "center", "mcp", "ops"}
+        set(delivery["minimal_roles"]) != {"client", "center", "mcp"}
         or set(delivery["lifecycle"])
         != {
             "center_http",

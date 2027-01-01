@@ -621,7 +621,7 @@ config/token SHA-256 与原值完全相同
 
 ### 忙拒绝（中心下发真实后台任务，非桩）
 
-用 `device-ops bash` 下发 `sleep 240` 制造真实占用，然后执行同一个 installer：
+用 Device MCP `bash` 下发 `sleep 240` 制造真实占用，然后执行同一个 installer：
 
 ```
 installer: The upgrade failed. (运行软件包脚本时出错)

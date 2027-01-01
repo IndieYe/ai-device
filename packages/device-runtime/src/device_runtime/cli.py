@@ -15,11 +15,6 @@ def main():
 
         return client_main(sys.argv[2:])
 
-    if sys.argv[1:2] == ["ops"]:
-        from .operations_cli import main as operations_main
-
-        raise SystemExit(operations_main(sys.argv[2:]))
-
     from .version import runtime_version
 
     parser = argparse.ArgumentParser(prog="device-runtime")
@@ -34,7 +29,6 @@ def main():
     server.add_argument("--port", type=int, default=8765)
     server.add_argument("--admin-token-env", default="DEVICE_RUNTIME_ADMIN_TOKEN")
     server.add_argument("--device-tokens-env", default="DEVICE_RUNTIME_DEVICE_TOKENS")
-    modes.add_parser("ops", help="Device operations (device-runtime ops --help)")
     args = parser.parse_args()
     try:
         if args.mode == "client":
