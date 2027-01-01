@@ -168,42 +168,6 @@ async def test_script_stdin_and_zero_output(tmp_path):
         await executor.aclose()
 
 
-def test_new_cli_execution_payloads():
-    from device_runtime.operations_cli import (
-        OperationsParser,
-        add_operations_parser,
-        operation_from_args,
-    )
-
-    parser = OperationsParser()
-    modes = parser.add_subparsers(dest="mode", required=True)
-    add_operations_parser(modes)
-    args = parser.parse_args(
-        [
-            "ops",
-            "run",
-            "--device-id",
-            "test",
-            "--operation-id",
-            "cli-run",
-            "--cwd",
-            "/tmp",
-            "--timeout",
-            "0.1",
-            "--bytes",
-            "0",
-            "--",
-            "/bin/echo",
-            "a b",
-        ]
-    )
-    operation = operation_from_args(args)
-    assert operation.action == "bash.execute"
-    assert operation.arguments["argv"] == ["/bin/echo", "a b"]
-    assert operation.arguments["timeout_behavior"] == "background"
-    assert operation.arguments["bytes"] == 0
-
-
 @pytest.mark.parametrize("mode", ["run", "bash", "script"])
 async def test_device_home_default_and_override(tmp_path, monkeypatch, mode):
     home = tmp_path / "device home"

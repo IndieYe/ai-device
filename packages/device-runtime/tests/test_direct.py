@@ -84,42 +84,6 @@ async def test_local_mcp_offline(monkeypatch, tmp_path):
         assert not (tmp_path / "no").exists()
 
 
-def test_cli_background(tmp_path, monkeypatch):
-    import os
-    import subprocess
-
-    monkeypatch.setenv("HOME", str(tmp_path))
-
-    def cli(*args):
-        p = subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "device_runtime.cli",
-                "ops",
-                args[0],
-                "--device-id",
-                "local",
-                *args[1:],
-            ],
-            capture_output=True,
-            check=False,
-            text=True,
-            timeout=6,
-            env={**os.environ, "DEVICE_RUNTIME_API_URL": "", "DEVICE_RUNTIME_ADMIN_TOKEN": ""},
-        )
-        assert p.returncode == 0, p.stdout
-        return json.loads(p.stdout)["data"]["result"]["data"]
-
-    source = tmp_path / "shell.txt"
-    source.write_text("read -r data\nprintf '%s' \"$data\"", encoding="utf-8")
-    assert cli("bash", "--command-file", str(source), "--stdin", "a $b\n")["output"] == "a $b"
-    result = cli("bash", "--timeout", "0.05", "--command", "sleep 0.4; cat", "--stdin", "done")
-    assert result["code"] == "BACKGROUND"
-    done = cli("get", "--execution-id", result["execution_id"], "--timeout", "3")
-    assert done["exit_code"] == 0 and done["output"] == "done"
-
-
 def test_reserved_remote(tmp_path):
     from device_runtime.server import create_app
 
@@ -247,12 +211,10 @@ def _structured(result):
     return result[1] if isinstance(result, tuple) else json.loads(result[0].text)
 
 
-async def test_patch_only_available_outside_mcp(tmp_path, monkeypatch):
+async def test_patch_unavailable_in_mcp(tmp_path, monkeypatch):
     from mcp.server.fastmcp.exceptions import ToolError
 
-    from device_runtime.direct import local_patch
     from device_runtime.mcp_server import create_mcp
-    from device_runtime.operations_cli import main
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -263,23 +225,6 @@ async def test_patch_only_available_outside_mcp(tmp_path, monkeypatch):
     with pytest.raises(ToolError):
         await m.call_tool("apply_patch", {"device_id": "local", "patch": patch})
     assert not target.exists()
-    with pytest.raises(ValueError):
-        await local_patch("remote", patch, False)
-    result = await local_patch("local", patch, True)
-    assert result["state"] == "succeeded" and not target.exists()
-    import asyncio
-
-    src = tmp_path / "patch"
-    src.write_text(patch)
-    assert (
-        await asyncio.to_thread(
-            main, ["apply-patch", "--device-id", "local", "--patch-file", str(src)]
-        )
-        == 0
-    )
-    assert target.read_text().strip() == "中文"
-    result = await local_patch("local", "invalid", False)
-    assert result["state"] == "failed" and target.read_text().strip() == "中文"
 
 
 async def test_local_limits_do_not_change_wire(tmp_path, monkeypatch):
@@ -314,30 +259,33 @@ async def test_local_limits_do_not_change_wire(tmp_path, monkeypatch):
             make_operation("local", None, "bash.execute", args)
 
 
-async def test_local_cli_large_input_and_preview_budget(tmp_path, monkeypatch):
-    import asyncio
-    import subprocess
+async def test_mcp_background_stdin(tmp_path, monkeypatch):
+    from device_runtime.mcp_server import create_mcp
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    m = create_mcp("", "")
+    result = await m.call_tool(
+        "bash",
+        {"device_id": "local", "command": "sleep 0.4; cat", "stdin": "a $b", "timeout": 0.05},
+    )
+    data = _structured(result)["result"]["data"]
+    assert data["code"] == "BACKGROUND"
+    done = await m.call_tool(
+        "get", {"device_id": "local", "execution_id": data["execution_id"], "timeout": 4}
+    )
+    assert _structured(done)["result"]["data"]["output"] == "a $b"
+
+
+async def test_local_large_input_and_preview_budget(tmp_path, monkeypatch):
 
     monkeypatch.setenv("HOME", str(tmp_path))
     src = tmp_path / "content"
     src.write_text("中" * 300000)
     dest = tmp_path / "dest"
-    cmd = [sys.executable, "-m", "device_runtime.cli", "ops"]
-    await asyncio.to_thread(
-        subprocess.run,
-        [
-            *cmd,
-            "write-file",
-            "--device-id",
-            "local",
-            "--path",
-            str(dest),
-            "--content-file",
-            str(src),
-        ],
-        capture_output=True,
-        check=True,
+    op = make_operation(
+        "local", None, "fs.write_file", {"path": str(dest), "content": src.read_text()}
     )
+    assert (await execute_local(op))["state"] == "succeeded"
     assert dest.read_bytes() == src.read_bytes()
     op = make_operation("local", None, "bash.execute", {"argv": ["cat", str(src)], "bytes": 12000})
     data = (await execute_local(op))["result"]["data"]
@@ -381,10 +329,6 @@ async def test_local_requires_client_before_start_or_write(tmp_path, monkeypatch
     command = make_operation("local", None, "bash.execute", {"mode": "script", "script": "true"})
     with pytest.raises(ImportError, match=r"ai-device\[client\]"):
         await execute_local(command)
-    with pytest.raises(ImportError, match=r"ai-device\[client\]"):
-        await direct.local_patch(
-            "local", f"*** Begin Patch\n*** Add File: {target}\n+x\n*** End Patch", False
-        )
     with pytest.raises(ImportError, match=r"ai-device\[client\]"):
         LocalExecutor(tmp_path, "test")
     assert not target.exists()

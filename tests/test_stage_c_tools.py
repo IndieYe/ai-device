@@ -28,7 +28,7 @@ def candidate(tmp_path):
     hashes = {p.name: evidence.digest(p) for p in (tmp_path / "dist").iterdir()}
     delivery = {
         "artifacts": hashes,
-        "minimal_roles": {key: {} for key in ["client", "center", "mcp", "ops"]},
+        "minimal_roles": {key: {} for key in ["client", "center", "mcp"]},
         "mcp_tools": [
             "get_version",
             "list_devices",

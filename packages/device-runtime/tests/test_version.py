@@ -52,8 +52,13 @@ def test_invalid_optional_identity_is_unknown(value):
     assert parse_version_header(value) is None
 
 
-async def test_client_reports_identity_and_disconnect_does_not_claim_running(live_server, tmp_path, monkeypatch):
-    monkeypatch.setattr("device_runtime.client.collect_system_info", lambda: SystemInfo(version="Test OS 1", architecture="arm64", package_version="0.5.5"))
+async def test_client_reports_identity_and_disconnect_does_not_claim_running(
+    live_server, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(
+        "device_runtime.client.collect_system_info",
+        lambda: SystemInfo(version="Test OS 1", architecture="arm64", package_version="0.5.5"),
+    )
     url, service, http = live_server
     client = DeviceClient(
         server_url=url,
@@ -136,8 +141,10 @@ def test_system_info_collection_failure_is_nonfatal(monkeypatch):
     from device_runtime import system_info
 
     monkeypatch.setattr(system_info.sys, "platform", "linux")
+
     def fail():
         raise OSError("unavailable")
+
     monkeypatch.setattr(system_info.platform, "freedesktop_os_release", fail)
     monkeypatch.setattr(system_info.platform, "machine", fail)
     assert system_info.collect_system_info().model_dump() == {
@@ -281,18 +288,3 @@ def test_local_version_needs_no_credentials(module):
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == runtime_version()
-
-
-async def test_ops_version_queries_center(monkeypatch, capsys):
-    from device_runtime.operations_cli import main
-
-    async def query(_):
-        return {"role": "center", **runtime_version()}
-
-    monkeypatch.setattr(DeviceAPI, "get_version", query)
-    monkeypatch.setenv("DEVICE_RUNTIME_ADMIN_TOKEN", ADMIN)
-    # CLI owns its event loop; invoke in a worker, not from this test's loop.
-    assert await asyncio.to_thread(main, ["--server-url", "http://127.0.0.1:1", "version"]) == 0
-    value = json.loads(capsys.readouterr().out)
-    assert value["ok"] is True
-    assert value["data"]["version"] == __version__

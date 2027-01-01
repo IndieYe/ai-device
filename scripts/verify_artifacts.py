@@ -87,7 +87,7 @@ def main():
         run(["uv", "venv", "--python", args.python, str(venv)], work, env)
         python = venv / "bin/python"
         requirements = [
-            str(wheel) + "[client,server,ops,mcp]",
+            str(wheel) + "[client,server,mcp]",
             "pytest",
             "pytest-asyncio",
         ]

@@ -5,7 +5,7 @@ import sys
 import pytest
 
 
-@pytest.mark.parametrize("mode", [[], ["client"], ["server"], ["ops"]])
+@pytest.mark.parametrize("mode", [[], ["client"], ["server"]])
 def test_cli_help(mode):
     result = subprocess.run(
         [sys.executable, "-m", "device_runtime.cli", *mode, "--help"],
@@ -98,3 +98,16 @@ runpy.run_module('device_runtime.cli', run_name='__main__')
         timeout=10,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_operation_cli_removed():
+    import importlib.util
+
+    assert importlib.util.find_spec("device_runtime.operations_cli") is None
+    result = subprocess.run(
+        [sys.executable, "-m", "device_runtime.cli", "ops", "--help"],
+        check=False,
+        capture_output=True,
+        timeout=10,
+    )
+    assert result.returncode == 2
