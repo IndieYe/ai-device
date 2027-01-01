@@ -175,7 +175,7 @@ MCP 的 `run`、`bash` 可用 `purpose` 以一句简短中文说明命令目的�
 
 默认等待到期后原命令继续运行，result.data.code=BACKGROUND，远端 execution_id 等于原 operation_id。使用 get(device_id, execution_id, timeout=0, bytes=200) 查询当前状态与输出尾部；timeout 可为0–300秒，只等待不取消。短 HTTP 请求组成等待，不将网络超时当作执行超时。提交不确定先 get_operation 原ID，禁止换ID重放。get 内部生成查询ID；遇到不确定保留返回的查询ID进行对账。
 
-执行完成看 result.data.state、exit_code，外层 state 是操作回执状态。网络/客户端故障可能 unknown；客户端重启不接管 PID。预览截断时用同设备 read_text 分段读取 output_path。若报 OUTPUT_LIMIT_EXCEEDED，命令因输出超限被终止，落盘文件不保证完整。
+执行完成看 result.data.state、exit_code，外层 state 是操作回执状态。网络/客户端故障可能 unknown；客户端重启不接管 PID。仅预览被截断时，可在同一设备用 `read_text` 分段读取仍可用的 `output_path`。若报 `OUTPUT_LIMIT_EXCEEDED`，运行时会清空输出文件并尝试终止仍在运行的命令。不要依赖该文件恢复输出；先核实副作用，不直接重跑。
 
 ## 内部后台任务与恢复
 
