@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -33,14 +32,9 @@ def truncate_with_file_fallback(
         "temp_file": temp_file_path,
         "message": (
             f"Content exceeds {max_chars} characters. Full content saved to "
-            f"{temp_file_path}. Use read_file to read it in chunks."
+            f"{temp_file_path}. Use read_text on the same device to read it in chunks."
         ),
     }
-
-
-def json_response(payload: dict[str, Any]) -> str:
-    """Serialize a tool response payload as formatted JSON."""
-    return json.dumps(payload, indent=2, ensure_ascii=False)
 
 
 def build_action_summary(action: str, target: str) -> str:

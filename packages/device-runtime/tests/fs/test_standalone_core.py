@@ -35,6 +35,25 @@ def test_local_text_operations_and_plain_results(tmp_path):
     assert target.read_text() == "first\nbeta\n"
 
 
+def test_long_diff_points_to_read_text_on_same_device(tmp_path):
+    target = tmp_path / "sample.txt"
+    target.write_text("old")
+    replacement = "x" * 11000
+    diff = core.edit_file(
+        str(target),
+        [{"oldText": "old", "newText": replacement}],
+        dry_run=True,
+        include_diff=True,
+        temp_dir=tmp_path,
+    ).data["diff"]
+    assert diff["truncated"] is True
+    hint = diff["message"].split(diff["temp_file"])[-1]
+    assert "read_text" in hint and "same device" in hint
+    assert "read_file" not in hint
+    assert replacement in Path(diff["temp_file"]).read_text()
+    assert target.read_text() == "old"
+
+
 def test_local_errors_and_atomic_write_failure(tmp_path):
     target = tmp_path / "file.txt"
     assert core.read_file(str(target)).data["error"] == "FileNotFoundError"
