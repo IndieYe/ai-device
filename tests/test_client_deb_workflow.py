@@ -139,3 +139,22 @@ def test_artifact_layout_is_flat_so_the_release_job_finds_the_deb(workflow):
     stage = next(s for s in steps if s.get("name") == "Stage the files to be uploaded")
     assert steps.index(stage) < steps.index(upload)
     assert "deb.sha256" in stage["run"] and "identity.json" in stage["run"]
+
+
+def test_acceptance_is_manual_read_only_and_pinned():
+    path = WORKFLOW.with_name("accept-deb.yml")
+    workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+    assert set(workflow["on"]) == {"workflow_dispatch"}
+    assert workflow["permissions"] == {"actions": "read", "contents": "read"}
+    job = workflow["jobs"]["accept"]
+    assert job["runs-on"] == "ubuntu-24.04"
+    assert job["strategy"]["matrix"]["scenario"] == ["fresh", "upgrade"]
+    assert "refs/heads/main" in job["if"]
+    _, fetch, install = job["steps"]
+    for step in (fetch, install):
+        subprocess.run(["bash", "-n"], input=step["run"], text=True, check=True)
+    assert "sha256sum -c" in fetch["run"]
+    assert 'fetch "$NEW_RUN" "$NEW_SHA"' in fetch["run"]
+    assert 'fetch "$OLD_RUN" "$OLD_SHA"' in fetch["run"]
+    assert "github-hosted" in install["run"]
+    assert "GH_TOKEN" not in install.get("env", {})

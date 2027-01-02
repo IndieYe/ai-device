@@ -220,6 +220,8 @@ Mach-O）、`--installer-identity`（Developer ID Installer，`productsign` 签�
 [macOS 开发记录](../../docs/development/client-native-macos-development.md#签名与公证的调用方式2026-11-10)。
 DEB 与 RPM 尚无签名支持。
 
+[DEB 实装验收](../../.github/workflows/accept-deb.yml) 仅在 main 手动触发。提供新旧两次成功的 `client-deb.yml` Run ID 和各自已核对的 **DEB** SHA-256（不是 ZIP 摘要），需在制品过期前执行。两台一次性 Ubuntu 24.04 虚机分别验证新装、运行中拒绝忙升级及空闲后原位升级。仅使用回环测试端点和临时凭据，检查 systemd、就绪指纹、配置及两份 SQLite 历史；不发布、不连接真实中心。不要在日常主机上运行验收脚本。
+
 准确操作、制品与验收证据见 [Linux 指南](../../docs/guide/client-native-linux-guide.md)、[macOS 指南](../../docs/guide/client-native-macos-guide.md) 与 [Linux 开发记录](../../docs/development/client-native-linux-development.md)。
 
 当前限制：本地隔离开发包未签名未公证，不满足公开分发条件；macOS 仅 Apple Silicon、需已登录 GUI 用户；多用户与并发安装未验证。历史指南不能代替新包验收。

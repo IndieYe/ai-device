@@ -1,0 +1,72 @@
+name: Accept Linux client DEB
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_run:
+        description: Successful client-deb.yml run ID on main (new package)
+        required: true
+        type: string
+      candidate_sha256:
+        description: Reviewed SHA256 of the new DEB, not the ZIP
+        required: true
+        type: string
+      baseline_run:
+        description: Successful client-deb.yml run ID on main (previous package)
+        required: true
+        type: string
+      baseline_sha256:
+        description: Reviewed SHA256 of the previous DEB, not the ZIP
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: read
+jobs:
+  accept:
+    if: github.repository == 'IndieYe/ai-device' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [fresh, upgrade]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check source runs and pinned DEB digests
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEW_RUN: ${{ inputs.candidate_run }}
+          NEW_SHA: ${{ inputs.candidate_sha256 }}
+          OLD_RUN: ${{ inputs.baseline_run }}
+          OLD_SHA: ${{ inputs.baseline_sha256 }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            local run=$1 digest=$2 dir=$3
+            [[ $run =~ ^[0-9]+$ && $digest =~ ^[0-9a-f]{64}$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e '
+              .path == ".github/workflows/client-deb.yml" and .head_branch == "main" and
+              .event == "workflow_dispatch" and .conclusion == "success" and
+              .head_repository.full_name == .repository.full_name'
+            gh run download "$run" --pattern 'client-deb-*' --dir "$RUNNER_TEMP/$dir"
+            mapfile -t packages < <(find "$RUNNER_TEMP/$dir" -type f -name '*.deb')
+            [[ ${#packages[@]} == 1 ]]
+            local deb=${packages[0]}
+            echo "$digest  $deb" | sha256sum -c -
+            test "$(dpkg-deb -f "$deb" Package)" = ai-device-client
+            test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+            cp "$deb" "$RUNNER_TEMP/$dir.deb"
+          }
+          fetch "$NEW_RUN" "$NEW_SHA" new
+          if [[ '${{ matrix.scenario }}' == upgrade ]]; then
+            fetch "$OLD_RUN" "$OLD_SHA" old
+          fi
+      - name: Exercise installed client on disposable hosted VM
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" /usr/bin/python3 -I scripts/accept_deb.py "$RUNNER_TEMP" '${{ matrix.scenario }}'
